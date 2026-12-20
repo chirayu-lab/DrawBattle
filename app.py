@@ -14,8 +14,12 @@ rooms = {}
 player_rooms = {}
 
 MAX_PLAYERS = 8
-AVATARS = ["🦊", "🐼", "🐸", "🐙", "🦄", "🐯", "🐵", "🐧",
-           "🦁", "🐰", "🐨", "🐲", "🦉", "🐝", "🐳", "🦖"]
+AVATARS = [
+    "🦊", "🐼", "🐸", "🐙", "🦄", "🐯", "🐵", "🐧",
+    "🦁", "🐰", "🐨", "🐲", "🦉", "🐝", "🐳", "🦖",
+] + [f"pixel-{number:02d}" for number in range(1, 41)] + [
+    f"cat3d-{number:02d}" for number in range(1, 5)
+]
 MAX_HISTORY = 8000
 
 WORDS = [
@@ -101,6 +105,7 @@ def get_players(code):
         "username": p["username"],
         "score": p["score"],
         "avatar": p["avatar"],
+        "streak": p["streak"],
         "connected": bool(room["player_sids"].get(pid))
     } for pid, p in rooms[code]["players"].items()]
 
@@ -265,6 +270,7 @@ def handle_join(data):
         room["players"][player_id] = {
             "username": name,
             "score": 0,
+            "streak": 0,
             "avatar": pick_avatar(room, wanted_avatar)
         }
 
@@ -290,6 +296,10 @@ def set_avatar(data):
     if not room or room["started"]:
         return
     choice = str(data.get("avatar", ""))
+    if choice == "random":
+        taken = {p["avatar"] for pid, p in room["players"].items() if pid != player_id}
+        available = [avatar for avatar in AVATARS if avatar not in taken]
+        choice = random.choice(available) if available else random.choice(AVATARS)
     taken = {p["avatar"] for pid, p in room["players"].items() if pid != player_id}
     if choice not in AVATARS or choice in taken:
         emit("room_error", {"message": "That icon is already taken!"})
@@ -339,6 +349,7 @@ def start_game(data=None):
 
     for player in room["players"].values():
         player["score"] = 0
+        player["streak"] = 0
 
     socketio.emit("game_started", {"code": code, "mode": room["settings"]["mode"]}, to=code)
     socketio.start_background_task(run_turns, code, room["game_token"])
@@ -421,7 +432,8 @@ def run_turns(code, game_token):
         room["started"] = False
         room["phase"] = "finished"
         rankings = sorted([
-            {"username": p["username"], "score": p["score"], "avatar": p["avatar"]}
+            {"username": p["username"], "score": p["score"], "avatar": p["avatar"],
+             "streak": p["streak"]}
             for p in room["players"].values()
         ], key=lambda p: p["score"], reverse=True)
         socketio.emit("game_over", {
@@ -570,6 +582,9 @@ def run_drawing_round(code, game_token):
     room = rooms.get(code)
     if not room or room["game_token"] != game_token:
         return
+    for player_id, player in room["players"].items():
+        if player_id != room["drawer"] and player_id not in room["guessed"]:
+            player["streak"] = 0
     socketio.emit("round_ended", {
         "word": answer,
         "mode": room["settings"]["mode"],
@@ -648,6 +663,7 @@ def replay_game():
     room["game_token"] = secrets.token_hex(12)
     for player in room["players"].values():
         player["score"] = 0
+        player["streak"] = 0
     socketio.emit("replay_started", {}, to=code)
 
 
@@ -737,6 +753,7 @@ def send_chat(data):
     correct = any(is_close(message, candidate) for candidate in accepted if candidate)
     if correct:
         room["guessed"].add(player_id)
+        player["streak"] += 1
         remaining_ratio = room["time_left"] / max(1, room["settings"]["drawing_time"])
         points = max(100, int(500 + 500 * remaining_ratio))
         # Faster guesses receive 100-1000 points; no duplicate award is possible.

@@ -9,6 +9,7 @@ const roomMessage = document.getElementById("roomMessage");
 const startButton = document.getElementById("startGame");
 const picker = document.getElementById("avatarPicker");
 const myLabel = document.getElementById("myAvatarLabel");
+const randomAvatarButton = document.getElementById("randomAvatar");
 
 const username = sessionStorage.getItem("username");
 let playerId = sessionStorage.getItem("playerId");
@@ -28,7 +29,7 @@ socket.on("connect", () => {
 
 socket.on("joined_room", (data) => {
     startButton.hidden = !data.is_host;
-    roomMessage.textContent = `Welcome, ${data.username}! Pick an icon and wait for friends.`;
+    roomMessage.textContent = `Welcome, ${data.username}! Choose an avatar and wait for friends.`;
     myAvatar = data.avatar;
     allAvatars = data.avatars;
     sessionStorage.setItem("avatar", myAvatar);
@@ -73,7 +74,7 @@ socket.on("avatar_set", (data) => {
 });
 
 function renderPicker() {
-    myLabel.textContent = myAvatar ? `You: ${myAvatar}` : "Tap one";
+    myLabel.textContent = myAvatar ? `Selected: ${pixelAvatarName(myAvatar)}` : "Choose a look";
     picker.innerHTML = "";
 
     const takenBy = {};
@@ -83,7 +84,6 @@ function renderPicker() {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "avatar-option";
-        btn.textContent = icon;
         btn.setAttribute("role", "option");
 
         const owner = takenBy[icon];
@@ -91,12 +91,17 @@ function renderPicker() {
         btn.classList.toggle("selected", mine);
         btn.setAttribute("aria-selected", mine);
         btn.disabled = !!owner && !mine;
-        btn.title = mine ? "Your icon" : owner ? `Taken by ${owner}` : "Choose this icon";
+        btn.title = mine ? "Your avatar" : owner ? `Taken by ${owner}` : pixelAvatarName(icon);
+        renderPlayerAvatar(btn, icon);
 
         btn.addEventListener("click", () => socket.emit("set_avatar", { avatar: icon }));
         picker.appendChild(btn);
     });
 }
+
+randomAvatarButton.addEventListener("click", () => {
+    socket.emit("set_avatar", { avatar: "random" });
+});
 
 socket.on("room_update", (data) => {
     lastPlayers = data.players;
@@ -109,7 +114,7 @@ socket.on("room_update", (data) => {
 
         const avatar = document.createElement("span");
         avatar.className = "player-icon";
-        avatar.textContent = player.avatar;
+        renderPlayerAvatar(avatar, player.avatar);
 
         const name = document.createElement("span");
         name.textContent = player.username;

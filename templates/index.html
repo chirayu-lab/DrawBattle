@@ -71,10 +71,10 @@
 
                 <div class="hero-trust">
                     <div class="avatar-stack">
-                        <span>😎</span>
-                        <span>🥳</span>
-                        <span>🤓</span>
-                        <span>👻</span>
+                        <span data-pixel-avatar="pixel-01"></span>
+                        <span data-pixel-avatar="pixel-12"></span>
+                        <span data-pixel-avatar="pixel-23"></span>
+                        <span data-pixel-avatar="pixel-34"></span>
                     </div>
 
                     <div>
@@ -177,19 +177,19 @@
 
                             <div class="players">
                                 <div class="player">
-                                    <span class="player-avatar purple">😎</span>
+                                    <span class="player-avatar purple" data-pixel-avatar="pixel-01"></span>
                                     <span>Alex</span>
                                     <strong>240</strong>
                                 </div>
 
                                 <div class="player">
-                                    <span class="player-avatar yellow">🥳</span>
+                                    <span class="player-avatar yellow" data-pixel-avatar="pixel-12"></span>
                                     <span>Sam</span>
                                     <strong>180</strong>
                                 </div>
 
                                 <div class="player">
-                                    <span class="player-avatar blue">🤓</span>
+                                    <span class="player-avatar blue" data-pixel-avatar="pixel-23"></span>
                                     <span>Jamie</span>
                                     <strong>120</strong>
                                 </div>
@@ -331,6 +331,7 @@
 </dialog>
 <script src="{{ url_for('static', filename='js/fun.js') }}"></script>
 <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+<script src="{{ url_for('static', filename='js/avatars.js') }}"></script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

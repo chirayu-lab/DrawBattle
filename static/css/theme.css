@@ -258,3 +258,93 @@ footer>span b{color:var(--ink)}
   .size-control input{width:60%}
   .podium{min-height:190px}
 }
+
+/* Pixel artists */
+[data-pixel-avatar] img,
+.avatar-option img,
+.player-icon img,
+.board-av img,
+.msg-av img,
+.live-podium-avatar img,
+.podium-av img,
+.ranking-player img{
+  display:block;width:100%;height:100%;object-fit:contain;image-rendering:pixelated
+}
+[data-pixel-avatar] img{width:100%;height:100%}
+.avatar-stack [data-pixel-avatar]{overflow:hidden}
+.player-avatar[data-pixel-avatar]{overflow:hidden;border:2px solid var(--ink);border-radius:8px}
+.random-avatar{
+  margin-top:12px;padding:8px 12px;border:2px solid var(--ink);border-radius:9px;
+  background:#fff4cf;box-shadow:2px 2px 0 var(--ink);font-weight:800
+}
+.random-avatar:hover{transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--ink)}
+.avatar-picker{grid-template-columns:repeat(8,minmax(0,1fr))}
+.avatar-option{min-width:0;overflow:hidden;padding:4px}
+.avatar-option img{width:100%;height:100%;image-rendering:pixelated}
+.player-icon{overflow:hidden;padding:3px}
+.player-icon img{image-rendering:pixelated}
+
+/* Live leaderboard podium and rank motion */
+.board-card{overflow:hidden}
+.live-podium{
+  display:flex;align-items:flex-end;justify-content:center;gap:7px;
+  min-height:164px;padding:18px 0 12px;border-bottom:2px dashed #ded9ed
+}
+.live-podium-place{
+  position:relative;display:flex;flex:1;min-width:0;flex-direction:column;align-items:center;
+  justify-content:flex-end;gap:4px;padding:9px 3px 7px;border:2px solid var(--ink);
+  border-bottom-width:4px;border-radius:12px 12px 5px 5px;background:#fff;
+  text-align:center;animation:podiumRise .42s cubic-bezier(.2,.8,.2,1) both
+}
+.live-podium-place.place-1{height:142px;background:#fff0ad;box-shadow:var(--pop-sm)}
+.live-podium-place.place-2{height:120px;background:#e8eaf3}
+.live-podium-place.place-3{height:105px;background:#ffddc6}
+.live-podium-place.me{outline:3px solid var(--sky);outline-offset:2px}
+.live-podium-place.drawing{border-color:#b77c00}
+.live-podium-place.guessed{background:#d9f7ea}
+.live-podium-avatar{position:relative;display:grid;place-items:center;width:40px;height:40px;flex:none;font-size:30px}
+.live-podium-avatar img{border:2px solid var(--ink);border-radius:8px;background:#fff}
+.player-crown{position:absolute;right:-8px;top:-11px;font-size:17px;filter:drop-shadow(1px 1px 0 white)}
+.live-podium-name{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:900}
+.live-podium-meta{display:block;min-height:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#716b87;font-size:8px;font-weight:900}
+.live-podium-score{font-family:'Fredoka',sans-serif;font-size:18px;line-height:1.1}
+.live-podium-place.podium-moved{animation:podiumMove .56s cubic-bezier(.2,.9,.3,1) both}
+.podium-gain{position:absolute;top:3px;right:5px;color:#178459;font-size:10px;font-weight:900;animation:gain 1.3s ease-out forwards}
+@keyframes podiumRise{from{opacity:0;transform:translateY(12px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes podiumMove{0%{transform:translateY(5px) scale(.97)}65%{transform:translateY(-5px) scale(1.02)}100%{transform:translateY(0) scale(1)}}
+.board{padding-top:12px}
+.board-row{min-width:0;transition:transform .46s cubic-bezier(.2,.9,.3,1),background-color .24s,box-shadow .24s}
+.board-row.rank-up{animation:rankUp .48s ease-out}
+.board-row.rank-down{animation:rankDown .48s ease-out}
+.board-row.rank-arrive{animation:podiumRise .35s ease-out}
+@keyframes rankUp{50%{box-shadow:0 0 0 3px #3ed6a066}}
+@keyframes rankDown{50%{box-shadow:0 0 0 3px #ff7a9366}}
+.board-row.drawing{background:#fff3c7}
+.board-row.me{outline:2px solid var(--sky);outline-offset:1px}
+.board-name{display:flex;align-items:center;gap:5px}
+.board-markers{flex:none;padding:2px 5px;border-radius:5px;background:#ffdf78;color:var(--ink);font-size:8px;letter-spacing:.2px}
+.board-row.guessed .board-markers{background:#bff0dc}
+.board-score{font-variant-numeric:tabular-nums;transition:transform .2s}
+.board-streak{flex:none;color:#b24c2c;font-size:10px;font-weight:900}
+.board-shift{flex:none;font-size:9px;font-weight:900}
+.rank-shift-up{color:#16845c}
+.rank-shift-down{color:#c3535f}
+.live-podium-meta.rank-shift-up,.live-podium-meta.rank-shift-down{font-size:9px}
+.board-empty{text-align:center;padding:9px;color:#85809e;font-size:11px;list-style:none}
+.me .live-podium-name::after{content:" · YOU";color:#277db4;font-size:8px}
+.live-podium-place.drawing .live-podium-meta{color:#8a6100}
+.podium-av{display:grid;place-items:center}
+.podium-av img{width:56px;height:56px;border:2px solid var(--ink);border-radius:12px;background:#fff}
+.podium-streak{display:block;color:#a8492c;font-size:10px;font-weight:900}
+.ranking-player{display:flex;align-items:center;gap:9px;min-width:0}
+.ranking-avatar{display:grid;place-items:center;width:32px;height:32px;flex:none;overflow:hidden;border:2px solid var(--ink);border-radius:8px;background:#fff;font-size:19px}
+img.cat3d-avatar{image-rendering:auto}
+
+@media(max-width:650px){
+  .avatar-picker{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .live-podium{min-height:150px;gap:6px}
+  .live-podium-place.place-1{height:132px}
+  .live-podium-place.place-2{height:112px}
+  .live-podium-place.place-3{height:98px}
+  .live-podium-avatar{width:36px;height:36px}
+}

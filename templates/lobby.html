@@ -52,10 +52,11 @@
             </div>
 
             <div class="player-heading">
-                <h3>Pick your icon</h3>
-                <span id="myAvatarLabel">Tap one</span>
+                <h3>Choose your avatar</h3>
+                <span id="myAvatarLabel">Choose a look</span>
             </div>
-            <div id="avatarPicker" class="avatar-picker" role="listbox" aria-label="Choose your icon"></div>
+            <button type="button" id="randomAvatar" class="random-avatar">✦ Surprise me</button>
+            <div id="avatarPicker" class="avatar-picker" role="listbox" aria-label="Choose your avatar"></div>
 
             <div class="player-heading">
                 <h3>Players</h3>
@@ -121,6 +122,7 @@
 
     <script src="{{ url_for('static', filename='js/fun.js') }}"></script>
 <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+    <script src="{{ url_for('static', filename='js/avatars.js') }}"></script>
     <script src="{{ url_for('static', filename='js/room.js') }}"></script>
 
 </body>

@@ -19,6 +19,7 @@ const timerBar = document.querySelector(".timer-bar");
 const timerFill = $("timerFill");
 const drawingStatus = $("drawingStatus");
 const board = $("arenaPlayers");
+const livePodium = $("livePodium");
 const chatMessages = $("chatMessages");
 const jump = $("jumpLatest");
 
@@ -36,7 +37,7 @@ const TIPS = [
 let isDrawer = false, drawing = false, lastPoint = null, startPoint = null;
 let tool = "brush", color = COLORS[0], brushSize = 6, strokeNo = 0;
 let history = [], roundTime = 60, currentDrawer = "", players = [];
-let guessed = new Set(), prevScores = {}, tipIndex = 0;
+let guessed = new Set(), prevScores = {}, prevRanks = {}, tipIndex = 0;
 
 // ---------- Canvas ----------
 function sizeCanvas(c, rect) {
@@ -363,7 +364,7 @@ socket.on("new_chat", (d) => {
 
     const av = document.createElement("span");
     av.className = "msg-av";
-    av.textContent = d.avatar || "🙂";
+    renderPlayerAvatar(av, d.avatar);
 
     const body = document.createElement("div");
     body.className = "msg-body";
@@ -448,14 +449,78 @@ function sys(text, kind = "") {
 function renderBoard(list, justGuessed) {
     players = list || [];
     $("arenaPlayerCount").textContent = players.length;
-    board.innerHTML = "";
     const sorted = [...players].sort((a, b) => b.score - a.score);
     const top = Math.max(1, sorted[0] ? sorted[0].score : 1);
-    const medals = ["🥇", "🥈", "🥉"];
+    const ranks = {};
+    sorted.forEach((player, index) => { ranks[player.username] = index + 1; });
+    const oldPositions = new Map(Array.from(board.children, (row) => [
+        row.dataset.player,
+        row.getBoundingClientRect().top
+    ]));
+    const oldScores = { ...prevScores };
+    const oldRanks = { ...prevRanks };
 
-    sorted.forEach((p, i) => {
+    livePodium.innerHTML = "";
+    [1, 0, 2].forEach((index) => {
+        const p = sorted[index];
+        if (!p) return;
+        const rank = index + 1;
+        const place = document.createElement("div");
+        place.className = `live-podium-place place-${rank}`;
+        if (p.username === currentDrawer) place.classList.add("drawing");
+        if (p.username === username) place.classList.add("me");
+        if (guessed.has(p.username)) place.classList.add("guessed");
+        if (oldRanks[p.username] && oldRanks[p.username] !== rank) place.classList.add("podium-moved");
+
+        const avatar = document.createElement("span");
+        avatar.className = "live-podium-avatar";
+        renderPlayerAvatar(avatar, p.avatar);
+        if (rank === 1) {
+            const crown = document.createElement("span");
+            crown.className = "player-crown";
+            crown.textContent = "👑";
+            crown.setAttribute("aria-label", "First place");
+            avatar.appendChild(crown);
+        }
+
+        const name = document.createElement("span");
+        name.className = "live-podium-name";
+        name.textContent = p.username;
+        const you = p.username === username ? "YOU" : "";
+        const artist = p.username === currentDrawer ? "DRAWING" : "";
+        const streak = p.streak ? `🔥 ${p.streak}` : "";
+        const rankChange = oldRanks[p.username] ? oldRanks[p.username] - rank : 0;
+        const movement = rankChange
+            ? `${rankChange > 0 ? "▲" : "▼"}${Math.abs(rankChange)}`
+            : "";
+        const meta = document.createElement("span");
+        meta.className = "live-podium-meta";
+        meta.textContent = [you, artist, streak, movement].filter(Boolean).join(" · ") || `#${rank}`;
+        if (rankChange) meta.classList.add(rankChange > 0 ? "rank-shift-up" : "rank-shift-down");
+
+        const score = document.createElement("strong");
+        score.className = "live-podium-score";
+        animateScore(score, oldScores[p.username], p.score);
+        place.append(avatar, name, meta, score);
+        const gain = p.score - (oldScores[p.username] || 0);
+        if (gain > 0 && oldScores[p.username] !== undefined) {
+            const pop = document.createElement("span");
+            pop.className = "podium-gain";
+            pop.textContent = `+${gain}`;
+            place.appendChild(pop);
+        }
+        livePodium.appendChild(place);
+    });
+
+    board.innerHTML = "";
+    sorted.slice(3).forEach((p, index) => {
+        const rankNo = index + 4;
         const li = document.createElement("li");
-        li.className = "board-row rank-" + (i + 1);
+        li.className = "board-row";
+        li.dataset.player = p.username;
+        const previousRank = oldRanks[p.username];
+        li.classList.toggle("rank-up", !!previousRank && previousRank > rankNo);
+        li.classList.toggle("rank-down", !!previousRank && previousRank < rankNo);
         if (p.username === currentDrawer) li.classList.add("drawing");
         if (guessed.has(p.username)) li.classList.add("guessed");
         if (p.username === username) li.classList.add("me");
@@ -466,25 +531,38 @@ function renderBoard(list, justGuessed) {
 
         const rank = document.createElement("span");
         rank.className = "board-rank";
-        rank.textContent = medals[i] && p.score > 0 ? medals[i] : i + 1;
+        rank.textContent = rankNo;
 
         const av = document.createElement("span");
         av.className = "board-av";
-        av.textContent = p.avatar || "🙂";
+        renderPlayerAvatar(av, p.avatar);
 
         const name = document.createElement("span");
         name.className = "board-name";
         name.textContent = p.username;
-        if (p.username === currentDrawer) name.append(" ✏️");
-        if (guessed.has(p.username)) name.append(" ✔");
+        const markers = document.createElement("span");
+        markers.className = "board-markers";
+        if (p.username === currentDrawer) markers.textContent = "✎ DRAWING";
+        else if (guessed.has(p.username)) markers.textContent = "✓ GOT IT";
+        if (markers.textContent) name.appendChild(markers);
+        const streak = document.createElement("span");
+        streak.className = "board-streak";
+        streak.textContent = p.streak ? `🔥${p.streak}` : "";
+        const shift = document.createElement("span");
+        shift.className = "board-shift";
+        if (previousRank && previousRank !== rankNo) {
+            const change = previousRank - rankNo;
+            shift.classList.add(change > 0 ? "rank-shift-up" : "rank-shift-down");
+            shift.textContent = `${change > 0 ? "▲" : "▼"}${Math.abs(change)}`;
+        }
 
         const score = document.createElement("strong");
         score.className = "board-score";
-        score.textContent = p.score;
+        animateScore(score, oldScores[p.username], p.score);
 
-        li.append(fill, rank, av, name, score);
+        li.append(fill, rank, av, name, streak, shift, score);
 
-        const gain = p.score - (prevScores[p.username] || 0);
+        const gain = p.score - (oldScores[p.username] || 0);
         if (gain > 0 && prevScores[p.username] !== undefined) {
             const pop = document.createElement("em");
             pop.className = "board-gain";
@@ -493,7 +571,54 @@ function renderBoard(list, justGuessed) {
         }
         board.appendChild(li);
     });
-    players.forEach(p => { prevScores[p.username] = p.score; });
+
+    if (!board.children.length && sorted.length > 0) {
+        const note = document.createElement("li");
+        note.className = "board-empty";
+        note.textContent = "Everyone is on the podium!";
+        board.appendChild(note);
+    }
+
+    Array.from(board.children).forEach((row) => {
+        const previousTop = oldPositions.get(row.dataset.player);
+        if (previousTop === undefined) {
+            row.classList.add("rank-arrive");
+            return;
+        }
+        const delta = previousTop - row.getBoundingClientRect().top;
+        if (delta) {
+            row.style.transition = "none";
+            row.style.transform = `translateY(${delta}px)`;
+            requestAnimationFrame(() => {
+                row.style.transition = "";
+                row.style.transform = "";
+            });
+        }
+    });
+
+    const oldMyRank = oldRanks[username];
+    if (ranks[username] === 1 && oldMyRank && oldMyRank > 1) {
+        fx.toast("👑 You took the lead!");
+        fx.confetti(36);
+    }
+    prevScores = Object.fromEntries(players.map((player) => [player.username, player.score]));
+    prevRanks = ranks;
+}
+
+function animateScore(element, from, to) {
+    if (from === undefined || from === to) {
+        element.textContent = to;
+        return;
+    }
+    const start = performance.now();
+    const duration = 520;
+    const update = (now) => {
+        const progress = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        element.textContent = Math.round(from + (to - from) * eased);
+        if (progress < 1) requestAnimationFrame(update);
+    };
+    requestAnimationFrame(update);
 }
 
 function renderPodium(rankings) {
@@ -507,11 +632,17 @@ function renderPodium(rankings) {
         col.className = "podium-col place-" + (idx + 1);
         const av = document.createElement("div");
         av.className = "podium-av";
-        av.textContent = p.avatar || "🙂";
+        renderPlayerAvatar(av, p.avatar);
         if (idx === 0) av.dataset.crown = "👑";
         const nm = document.createElement("div");
         nm.className = "podium-name";
         nm.textContent = p.username;
+        if (p.streak) {
+            const streak = document.createElement("small");
+            streak.className = "podium-streak";
+            streak.textContent = `🔥 ${p.streak} streak`;
+            nm.appendChild(streak);
+        }
         const step = document.createElement("div");
         step.className = "podium-step";
         step.innerHTML = `<b>${idx + 1}</b><span>${p.score} pts</span>`;
@@ -522,7 +653,13 @@ function renderPodium(rankings) {
         const row = document.createElement("div");
         row.className = "ranking-item";
         const l = document.createElement("span");
-        l.textContent = `${i + 4}. ${p.avatar || ""} ${p.username}`;
+        l.className = "ranking-player";
+        const avatar = document.createElement("span");
+        avatar.className = "ranking-avatar";
+        renderPlayerAvatar(avatar, p.avatar);
+        const name = document.createElement("span");
+        name.textContent = `${i + 4}. ${p.username}${p.streak ? ` · 🔥 ${p.streak}` : ""}`;
+        l.append(avatar, name);
         const s = document.createElement("span");
         s.className = "ranking-score";
         s.textContent = `${p.score} pts`;
