@@ -17,6 +17,7 @@ const roleText = $("roleText");
 const timerDisplay = document.querySelector(".round-timer");
 const timerBar = document.querySelector(".timer-bar");
 const timerFill = $("timerFill");
+const arenaTitle = document.querySelector(".arena-top h2");
 const drawingStatus = $("drawingStatus");
 const board = $("arenaPlayers");
 const livePodium = $("livePodium");
@@ -38,6 +39,7 @@ let isDrawer = false, drawing = false, lastPoint = null, startPoint = null;
 let tool = "brush", color = COLORS[0], brushSize = 6, strokeNo = 0;
 let history = [], roundTime = 60, currentDrawer = "", players = [];
 let guessed = new Set(), prevScores = {}, prevRanks = {}, tipIndex = 0;
+let currentMode = "classic", currentAssignmentId = null;
 
 // ---------- Canvas ----------
 function sizeCanvas(c, rect) {
@@ -227,18 +229,57 @@ socket.on("disconnect", () => { drawingStatus.textContent = "Reconnecting…"; }
 
 socket.on("room_error", (d) => {
     fx.toast(d.message);
+    if (!$("promptOverlay").hidden) $("submitPromptButton").disabled = false;
     if (/lobby|exists/i.test(d.message)) setTimeout(() => (window.location.href = "/"), 1800);
 });
 
 socket.on("game_state", (d) => {
     currentDrawer = d.drawer;
+    currentMode = d.mode || currentMode;
     setRole(d.is_drawer);
-    roleText.textContent = d.is_drawer ? "YOU ARE DRAWING" : "GUESS THE WORD";
-    wordDisplay.textContent = d.is_drawer ? "Waiting for word…" : "?????";
+    if (currentMode === "sentence") {
+        arenaTitle.textContent = "Draw someone else's sentence";
+        roleText.textContent = d.phase === "prompt_submit"
+            ? "EVERYONE WRITES"
+            : d.is_drawer ? "YOUR SECRET SENTENCE" : "SENTENCE RELAY";
+        wordDisplay.textContent = d.phase === "prompt_submit"
+            ? "Write a scene for another player"
+            : d.is_drawer ? "Loading your prompt…" : "SECRET SENTENCE";
+        $("phaseLabel").textContent = d.phase === "prompt_submit"
+            ? `Cycle ${d.cycle || 1} · waiting for prompts`
+            : d.phase === "drawing" ? `${d.drawer} is drawing` : "Sentence relay";
+        $("promptProgress").textContent = `${d.submitted_count || 0} / ${d.required_count || 0} prompts`;
+        setChatMode("sentence");
+    } else {
+        arenaTitle.textContent = "Make them guess!";
+        roleText.textContent = d.is_drawer ? "YOU ARE DRAWING" : "GUESS THE WORD";
+        wordDisplay.textContent = d.is_drawer ? "Waiting for word…" : "?????";
+        $("phaseLabel").textContent = "Classic round";
+        setChatMode("classic");
+    }
     renderBoard(d.players);
 });
 
 socket.on("round_started", (d) => {
+    currentMode = d.mode || currentMode;
+    if (d.mode === "sentence" && d.phase === "prompt_submit") {
+        currentDrawer = "";
+        roundTime = d.time;
+        guessed = new Set();
+        history = []; redrawAll();
+        setRole(false);
+        $("gameOverOverlay").hidden = true;
+        arenaTitle.textContent = "Write a scene, then draw another";
+        roleText.textContent = "EVERYONE WRITES";
+        wordDisplay.textContent = "Your prompt stays secret";
+        $("phaseLabel").textContent = `Cycle ${d.cycle} of ${d.total_cycles} · prompt writing`;
+        $("promptProgress").textContent = `0 / ${d.players} prompts`;
+        $("tipText").textContent = "Write one clear, drawable sentence. Your prompt will go to another player.";
+        setChatMode("sentence");
+        renderBoard(players);
+        sys(`Sentence cycle ${d.cycle} of ${d.total_cycles}: everyone write one prompt.`);
+        return;
+    }
     const me = d.drawer_is === playerId;
     currentDrawer = d.drawer;
     roundTime = d.time;
@@ -278,31 +319,72 @@ socket.on("word_selected", (d) => {
 });
 
 socket.on("prompt_request", (d) => {
-    if (isDrawer) {
+    $("promptProgress").textContent = `${d.submitted_count || 0} / ${d.required_count || 0} prompts`;
+    $("phaseLabel").textContent = `Cycle ${d.cycle || 1} · write a prompt`;
+    roundTime = d.time || roundTime;
+    if (d.already_submitted) {
+        $("promptOverlay").hidden = true;
+        $("promptStatus").textContent = "Your prompt is in. Waiting for the others…";
+        $("submitPromptButton").disabled = true;
+    } else {
+        promptInput.value = "";
+        $("promptCount").textContent = "0 / 100";
+        $("promptStatus").textContent = "Every player writes one original sentence. You will draw someone else's.";
+        $("submitPromptButton").disabled = false;
         $("promptOverlay").hidden = false;
-        roleText.textContent = "WRITE YOUR PROMPT";
-        wordDisplay.textContent = "SECRET";
     }
 });
 
 socket.on("prompt_submitted", (d) => {
+    $("promptProgress").textContent = `${d.submitted_count} / ${d.required_count} prompts`;
+    $("phaseLabel").textContent = `Cycle ${d.cycle} · collecting prompts`;
+    if (d.drawer === username) {
+        $("promptOverlay").hidden = true;
+        $("promptStatus").textContent = "Your prompt is in. Waiting for the others…";
+        $("submitPromptButton").disabled = true;
+    }
+    sys(`${d.drawer} submitted a secret prompt · ${d.submitted_count}/${d.required_count}.`);
+});
+
+socket.on("prompt_progress", (d) => {
+    $("promptProgress").textContent = `${d.submitted_count} / ${d.required_count} prompts`;
+    $("phaseLabel").textContent = `Cycle ${d.cycle} · collecting prompts`;
+});
+
+socket.on("prompt_assignment", (d) => {
     $("promptOverlay").hidden = true;
-    sys(`${d.drawer} submitted a secret prompt.`);
+    $("phaseLabel").textContent = `Cycle ${d.cycle} · prompts assigned`;
+    $("promptStatus").textContent = "Your prompt is assigned to another player.";
+    sys(d.message);
+});
+
+socket.on("sentence_cycle_skipped", (d) => {
+    $("promptOverlay").hidden = true;
+    $("phaseLabel").textContent = "Cycle skipped";
+    sys(d.message);
 });
 
 socket.on("drawing_started", (d) => {
     $("promptOverlay").hidden = true;
     $("wordOptions").hidden = true;
+    currentDrawer = d.drawer;
     roundTime = d.time;
-    setRole(d.drawer_is === playerId);
+    setRole(d.mode === "sentence" ? false : d.drawer_is === playerId);
     roleText.textContent = d.drawer_is === playerId
-        ? "YOU ARE DRAWING"
-        : `${d.drawer} IS DRAWING`;
+        ? d.mode === "sentence" ? "DRAW SOMEONE ELSE'S PROMPT" : "YOU ARE DRAWING"
+        : d.mode === "sentence" ? `${d.drawer} IS DRAWING` : `${d.drawer} IS DRAWING`;
+    $("phaseLabel").textContent = d.mode === "sentence"
+        ? `Cycle ${d.cycle} · drawing ${d.assignment_index} of ${d.assignment_count}`
+        : "Classic round";
     if (d.drawer_is !== playerId) {
         wordDisplay.textContent = d.mode === "sentence"
-            ? "GUESS THE SENTENCE"
+            ? "SECRET SENTENCE"
             : Array(d.word_length).fill("_").join(" ");
+    } else if (d.mode === "sentence") {
+        wordDisplay.textContent = "Loading your prompt…";
     }
+    if (d.mode === "sentence") currentAssignmentId = null;
+    renderBoard(players);
 });
 
 const promptInput = $("promptInput");
@@ -316,18 +398,40 @@ $("promptForm").addEventListener("submit", (event) => {
         fx.toast("Prompt must contain 3-100 characters.");
         return;
     }
+    $("submitPromptButton").disabled = true;
     socket.emit("submit_prompt", { sentence });
 });
 
 socket.on("your_word", (d) => { setRole(true); wordDisplay.textContent = d.word; });
 socket.on("your_prompt", (d) => {
+    currentAssignmentId = d.assignment_id;
     setRole(true);
     wordDisplay.textContent = d.sentence;
+    $("phaseLabel").textContent = `Cycle ${d.cycle} · your drawing`;
 });
 socket.on("hint", (d) => { if (!isDrawer) { wordDisplay.textContent = d.pattern; sys("💡 Hint revealed!"); } });
 
+socket.on("drawing_ended", (d) => {
+    const wasDrawer = isDrawer;
+    setRole(false);
+    if (!wasDrawer || d.assignment_id !== currentAssignmentId) return;
+    socket.emit("submit_drawing", {
+        assignment_id: currentAssignmentId,
+        image: makeDrawingSnapshot()
+    });
+});
+
+socket.on("drawing_received", (d) => {
+    if (d.assignment_id === currentAssignmentId) {
+        sys("Drawing submitted for judging.");
+    }
+});
+
 socket.on("timer_update", (d) => {
-    timerDisplay.innerHTML = `<span>◷</span> <strong>${d.time}s</strong>`;
+    const phaseName = d.phase === "prompt_submit"
+        ? "PROMPT TIME"
+        : d.phase === "word_select" ? "WORD PICK" : "DRAW TIME";
+    timerDisplay.innerHTML = `<span>◷</span> <strong>${phaseName} · ${d.time}s</strong>`;
     const low = d.time <= 10;
     timerDisplay.classList.toggle("timer-warning", low);
     timerBar.classList.toggle("low", low);
@@ -346,6 +450,19 @@ $("chatForm").addEventListener("submit", (e) => {
     input.value = "";
     $("charCount").textContent = 150;
 });
+
+function setChatMode(mode) {
+    wordPanel.classList.toggle("sentence-mode", mode === "sentence");
+    const heading = document.querySelector(".chat-card .sidebar-heading h3");
+    const chatInput = $("chatInput");
+    if (mode === "sentence") {
+        heading.textContent = "Chat";
+        chatInput.placeholder = "Send a message…";
+    } else {
+        heading.textContent = "Chat & guesses";
+        chatInput.placeholder = "Type your guess…";
+    }
+}
 
 function atBottom() { return chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight < 60; }
 function pushMsg(el, force) {
@@ -401,6 +518,14 @@ socket.on("reaction", (d) => fx.floatEmoji(d.emoji, d.username));
 // ---------- Round / game end ----------
 socket.on("round_ended", (d) => {
     setRole(false);
+    if (d.mode === "sentence") {
+        currentDrawer = "";
+        roleText.textContent = "DRAWING SCORED";
+        wordDisplay.textContent = `${d.score} points · ${d.artist}`;
+        $("phaseLabel").textContent = "Drawing scored · leaderboard updated";
+        renderBoard(d.players);
+        return;
+    }
     wordDisplay.textContent = d.word;
     roleText.textContent = "THE WORD WAS";
     sys(`⏰ Round over! The word was “${d.word}”.`);
@@ -411,12 +536,20 @@ socket.on("game_over", (d) => {
     setRole(false);
     roleText.textContent = "GAME FINISHED";
     renderPodium(d.rankings);
+    renderSentenceResults(d.results || []);
     const amHost = d.host_id === playerId;
     $("playAgainButton").hidden = !amHost;
     $("playAgainButton").disabled = false;
     $("replayMessage").textContent = amHost ? "" : "Waiting for the host to start a rematch…";
     $("gameOverOverlay").hidden = false;
     fx.confetti(110);
+});
+
+socket.on("drawing_scored", (d) => {
+    renderBoard(d.players);
+    const who = d.artist === username ? "Your drawing" : `${d.artist}'s drawing`;
+    sys(`${who}: ${d.score} points · ${d.band} · ${d.judge}.`, "good");
+    if (d.artist === username) fx.toast(`🎨 ${d.score} points · ${d.band}`);
 });
 
 $("playAgainButton").addEventListener("click", () => {
@@ -665,5 +798,90 @@ function renderPodium(rankings) {
         s.textContent = `${p.score} pts`;
         row.append(l, s);
         rest.appendChild(row);
+    });
+}
+
+function makeDrawingSnapshot() {
+    const scale = Math.min(1, 640 / canvas.width, 420 / canvas.height);
+    const image = document.createElement("canvas");
+    image.width = Math.max(1, Math.round(canvas.width * scale));
+    image.height = Math.max(1, Math.round(canvas.height * scale));
+    const imageContext = image.getContext("2d");
+    imageContext.fillStyle = "#ffffff";
+    imageContext.fillRect(0, 0, image.width, image.height);
+    imageContext.drawImage(canvas, 0, 0, image.width, image.height);
+    return image.toDataURL("image/png");
+}
+
+function renderSentenceResults(results) {
+    const section = $("sentenceResults");
+    const container = $("sentenceResultCards");
+    container.innerHTML = "";
+    section.hidden = !results.length;
+    $("gameOverOverlay").querySelector(".game-over-card")
+        .classList.toggle("sentence-results-open", results.length > 0);
+    if (!results.length) return;
+
+    results.forEach((result) => {
+        const card = document.createElement("article");
+        card.className = "sentence-result-card";
+
+        const prompt = document.createElement("blockquote");
+        prompt.textContent = `“${result.prompt}”`;
+
+        const people = document.createElement("div");
+        people.className = "sentence-result-people";
+        [
+            ["Prompt by", result.author, result.author_avatar],
+            ["Drawn by", result.artist, result.artist_avatar]
+        ].forEach(([label, name, avatar]) => {
+            const person = document.createElement("div");
+            person.className = "sentence-result-person";
+            const icon = document.createElement("span");
+            icon.className = "sentence-result-avatar";
+            renderPlayerAvatar(icon, avatar);
+            const identity = document.createElement("span");
+            const caption = document.createElement("small");
+            caption.textContent = label;
+            const usernameText = document.createElement("strong");
+            usernameText.textContent = name;
+            identity.append(caption, usernameText);
+            person.append(icon, identity);
+            people.appendChild(person);
+        });
+
+        const drawing = document.createElement("div");
+        drawing.className = "sentence-result-image";
+        if (result.image_url) {
+            const image = document.createElement("img");
+            image.src = result.image_url;
+            image.alt = `Drawing for: ${result.prompt}`;
+            image.loading = "lazy";
+            drawing.appendChild(image);
+        } else {
+            drawing.textContent = "No drawing image was submitted";
+        }
+
+        const scoreLine = document.createElement("div");
+        scoreLine.className = "sentence-result-score";
+        const points = document.createElement("strong");
+        points.textContent = `${result.score} / 1,000`;
+        const band = document.createElement("span");
+        band.textContent = result.band;
+        scoreLine.append(points, band);
+
+        const method = document.createElement("span");
+        method.className = "sentence-result-method";
+        method.textContent = result.judge === "AI"
+            ? "AI judged"
+            : result.judge === "effort fallback"
+                ? "Effort fallback · not semantic"
+                : "Not judged";
+
+        const explanation = document.createElement("p");
+        explanation.className = "sentence-result-explanation";
+        explanation.textContent = result.explanation;
+        card.append(prompt, people, drawing, scoreLine, method, explanation);
+        container.appendChild(card);
     });
 }

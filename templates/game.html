@@ -51,15 +51,20 @@
                 <span id="roleText">WAITING FOR WORD</span>
                 <strong id="wordDisplay">?????</strong>
             </div>
+            <div class="phase-progress" id="phaseProgress" aria-live="polite">
+                <span id="phaseLabel">Waiting for the next round</span>
+                <strong id="promptProgress">0 / 0 prompts</strong>
+            </div>
 
             <div class="prompt-overlay" id="promptOverlay" hidden>
                 <div class="prompt-card">
-                    <span class="eyebrow">YOUR SECRET PROMPT</span>
-                    <h2>What should everyone guess?</h2>
+                    <span class="eyebrow">SENTENCE RELAY · YOUR TURN TO WRITE</span>
+                    <h2>Give another player a scene to draw</h2>
                     <form id="promptForm">
                         <textarea id="promptInput" maxlength="100" placeholder="A penguin flying an airplane" required></textarea>
                         <div class="prompt-meta"><span id="promptCount">0 / 100</span></div>
-                        <button type="submit" class="play-again-button">Start drawing</button>
+                        <p id="promptStatus" class="prompt-status">Every player writes one original sentence. You will draw someone else's.</p>
+                        <button type="submit" class="play-again-button" id="submitPromptButton">Submit prompt</button>
                     </form>
                 </div>
             </div>
@@ -127,7 +132,7 @@
 
                 <div class="chat-wrap">
                     <div id="chatMessages" class="chat-messages" aria-live="polite">
-                        <div class="system-message">Welcome to DrawBattle! Type your guesses below.</div>
+                        <div class="system-message">Welcome to DrawBattle! Cheer on the artist or guess in Classic Mode.</div>
                     </div>
                     <button type="button" id="jumpLatest" class="jump-latest" hidden>↓ New messages</button>
                 </div>
@@ -155,6 +160,11 @@
 
         <div id="podium" class="podium"></div>
         <div id="finalRankings" class="final-rankings"></div>
+        <section id="sentenceResults" class="sentence-results" hidden>
+            <h2>Prompt relay gallery</h2>
+            <p>Every sentence, its author, and the player who brought it to life.</p>
+            <div id="sentenceResultCards" class="sentence-result-cards"></div>
+        </section>
 
         <button id="playAgainButton" class="play-again-button" hidden>
             Play Again ↻

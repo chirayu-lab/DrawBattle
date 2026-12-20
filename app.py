@@ -1,10 +1,19 @@
-from flask import Flask, render_template, request
+from flask import Flask, Response, render_template, request
 from flask_socketio import SocketIO, emit, join_room
+import base64
+import http.client
+import json
+import math
+import os
 import secrets
 import string
 import random
 import re
+import threading
 import time
+import urllib.error
+import urllib.request
+import zlib
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "drawbattle-development-key"
@@ -21,6 +30,8 @@ AVATARS = [
     f"cat3d-{number:02d}" for number in range(1, 5)
 ]
 MAX_HISTORY = 8000
+MAX_DRAWING_BYTES = 2_000_000
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 WORDS = [
     "Elephant", "Pizza", "Rocket", "Rainbow", "Guitar", "Penguin",
@@ -56,6 +67,175 @@ def normalize_answer(value):
         "automobile": "car"
     }
     return " ".join(aliases.get(word, word) for word in words)
+
+
+def normalize_prompt(value):
+    return " ".join(re.sub(r"[^\w\s]", " ", value.casefold(), flags=re.UNICODE).split())
+
+
+def is_valid_png(image_bytes):
+    if len(image_bytes) < 57 or not image_bytes.startswith(PNG_SIGNATURE):
+        return False
+    offset = len(PNG_SIGNATURE)
+    saw_header = False
+    saw_data = False
+    while offset + 12 <= len(image_bytes):
+        chunk_size = int.from_bytes(image_bytes[offset:offset + 4], "big")
+        chunk_type = image_bytes[offset + 4:offset + 8]
+        chunk_end = offset + 12 + chunk_size
+        if chunk_end > len(image_bytes):
+            return False
+        chunk_data = image_bytes[offset + 8:offset + 8 + chunk_size]
+        expected_crc = int.from_bytes(image_bytes[offset + 8 + chunk_size:chunk_end], "big")
+        if zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF != expected_crc:
+            return False
+        if not saw_header:
+            if chunk_type != b"IHDR" or chunk_size != 13:
+                return False
+            width = int.from_bytes(chunk_data[:4], "big")
+            height = int.from_bytes(chunk_data[4:8], "big")
+            if not 1 <= width <= 1024 or not 1 <= height <= 1024:
+                return False
+            saw_header = True
+        elif chunk_type == b"IHDR":
+            return False
+        if chunk_type == b"IDAT":
+            saw_data = True
+        offset = chunk_end
+        if chunk_type == b"IEND":
+            return chunk_size == 0 and saw_data and offset == len(image_bytes)
+    return False
+
+
+def assign_prompt_authors(player_ids):
+    if len(player_ids) < 2 or len(set(player_ids)) != len(player_ids):
+        raise ValueError("A prompt cycle requires at least two unique players.")
+    while True:
+        authors = list(player_ids)
+        random.shuffle(authors)
+        assignments = dict(zip(player_ids, authors))
+        if all(artist_id != author_id for artist_id, author_id in assignments.items()):
+            return assignments
+
+
+def score_band(score):
+    if score == 1000:
+        return "Perfect match"
+    if score >= 900:
+        return "Extremely accurate"
+    if score >= 750:
+        return "Very accurate"
+    if score >= 550:
+        return "Good match"
+    if score >= 300:
+        return "Partially accurate"
+    if score >= 100:
+        return "Weak match"
+    return "Unrelated"
+
+
+def fallback_drawing_score(history):
+    stroke_count = len(history)
+    if not stroke_count:
+        return 0, "AI judging is not configured; no drawing activity was recorded.", "effort fallback"
+    colors = {stroke.get("color") for stroke in history}
+    path_length = sum(
+        math.hypot(stroke["x2"] - stroke["x1"], stroke["y2"] - stroke["y1"])
+        for stroke in history
+    )
+    estimate = min(99, stroke_count * 2 + len(colors) * 5 + int(min(path_length, 1) * 20))
+    explanation = (
+        "AI judging is not configured. This is a deterministic activity estimate "
+        f"({stroke_count} strokes, {len(colors)} colors), not a semantic accuracy score."
+    )
+    return estimate, explanation, "effort fallback"
+
+
+def judge_drawing(prompt, image_bytes, history):
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        return fallback_drawing_score(history)
+
+    image_data = "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii")
+    request_body = {
+        "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "Judge how accurately the drawing depicts its assigned sentence. "
+                    "Assess the main objects, actions, and relationships. Return JSON with "
+                    "integer score 0-1000, boolean perfect_match, and a short explanation. "
+                    "Use exactly 1000 only for a clear perfect match; unrelated drawings "
+                    "must score 0-99. Follow these bands: extremely accurate 900-999, "
+                    "very accurate 750-899, good match 550-749, partially accurate 300-549, "
+                    "weak match 100-299, unrelated 0-99."
+                )
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": f"Assigned sentence: {prompt}"},
+                    {"type": "image_url", "image_url": {"url": image_data, "detail": "low"}}
+                ]
+            }
+        ],
+        "response_format": {"type": "json_object"},
+        "max_tokens": 180
+    }
+    request_data = json.dumps(request_body).encode("utf-8")
+    api_request = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions",
+        data=request_data,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json"
+        },
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(api_request, timeout=20) as response:
+            response_data = json.loads(response.read().decode("utf-8"))
+        content = response_data["choices"][0]["message"]["content"]
+        judgment = json.loads(content)
+        raw_score = judgment["score"]
+        if isinstance(raw_score, bool) or not isinstance(raw_score, (int, float)):
+            raise ValueError("The judge returned a non-numeric score.")
+        if not math.isfinite(raw_score):
+            raise ValueError("The judge returned a non-finite score.")
+        score = max(0, min(1000, int(raw_score)))
+        perfect_match = judgment.get("perfect_match") is True
+        score = 1000 if perfect_match else min(999, score)
+        explanation = str(judgment.get("explanation", "")).strip()[:300]
+        if not explanation:
+            raise ValueError("The judge returned no explanation.")
+        return score, explanation, "AI"
+    except (
+        urllib.error.URLError,
+        http.client.HTTPException,
+        OSError,
+        TimeoutError,
+        json.JSONDecodeError,
+        KeyError,
+        TypeError,
+        ValueError,
+        UnicodeDecodeError,
+        IndexError,
+        AttributeError,
+        OverflowError
+    ) as error:
+        app.logger.warning(
+            "AI drawing judge unavailable (%s); using deterministic effort fallback.",
+            type(error).__name__
+        )
+        return fallback_drawing_score(history)
+
+
+def public_results(room):
+    return [
+        {key: value for key, value in result.items() if key != "image_bytes"}
+        for result in room["results"]
+    ]
 
 
 def is_close(guess, word):
@@ -101,13 +281,14 @@ def lobby_players(room):
 
 def get_players(code):
     room = rooms[code]
-    return [{
-        "username": p["username"],
-        "score": p["score"],
-        "avatar": p["avatar"],
-        "streak": p["streak"],
-        "connected": bool(room["player_sids"].get(pid))
-    } for pid, p in rooms[code]["players"].items()]
+    with room["lock"]:
+        return [{
+            "username": p["username"],
+            "score": p["score"],
+            "avatar": p["avatar"],
+            "streak": p["streak"],
+            "connected": bool(room["player_sids"].get(pid))
+        } for pid, p in room["players"].items()]
 
 
 def get_player_id():
@@ -197,6 +378,24 @@ def game(room_code):
     return render_template("game.html", room_code=room_code.upper())
 
 
+@app.route("/room/<room_code>/results/<result_id>.png")
+def sentence_result_image(room_code, result_id):
+    room = rooms.get(room_code.upper())
+    if not room or not room["finished"]:
+        return Response(status=404)
+    result = next(
+        (item for item in room["results"] if item["id"] == result_id),
+        None
+    )
+    if not result or not result.get("image_bytes"):
+        return Response(status=404)
+    return Response(
+        result["image_bytes"],
+        mimetype="image/png",
+        headers={"Cache-Control": "no-store"}
+    )
+
+
 @socketio.on("create_room")
 def create_room(data=None):
     code = generate_room_code()
@@ -216,6 +415,14 @@ def create_room(data=None):
         "history": [],
         "time_left": 0,
         "game_token": None,
+        "cycle": 0,
+        "cycle_participants": [],
+        "prompts": {},
+        "assignments": {},
+        "current_assignment": None,
+        "drawing_submissions": {},
+        "results": [],
+        "lock": threading.RLock(),
         "settings": {
             "mode": "classic",
             "rounds": 2,
@@ -344,6 +551,13 @@ def start_game(data=None):
     room["sentence"] = None
     room["guessed"] = set()
     room["history"] = []
+    room["cycle"] = 0
+    room["cycle_participants"] = []
+    room["prompts"] = {}
+    room["assignments"] = {}
+    room["current_assignment"] = None
+    room["drawing_submissions"] = {}
+    room["results"] = []
     room["game_token"] = secrets.token_hex(12)
     room["total_rounds"] = room["settings"]["rounds"] * len(room["players"])
 
@@ -359,6 +573,15 @@ def run_turns(code, game_token):
     room = rooms.get(code)
     if not room:
         return
+    if room["settings"]["mode"] == "sentence":
+        for cycle in range(room["settings"]["rounds"]):
+            room = rooms.get(code)
+            if not room or room["game_token"] != game_token:
+                return
+            run_sentence_cycle(code, game_token, cycle + 1)
+        finish_game(code, game_token)
+        return
+
     player_ids = list(room["players"].keys())
     turn = 0
     for cycle in range(room["settings"]["rounds"]):
@@ -381,53 +604,41 @@ def run_turns(code, game_token):
             room["sentence"] = None
             room["guessed"] = set()
             room["history"] = []
-            room["phase"] = "word_select" if room["settings"]["mode"] == "classic" else "prompt_submit"
+            room["phase"] = "word_select"
             socketio.emit("clear_canvas", {}, to=code)
 
-            if room["settings"]["mode"] == "classic":
-                choices = random.sample(WORDS, 3)
-                room["choices"] = choices
-                socketio.emit("word_options", {
-                    "choices": choices,
-                    "round": turn,
-                    "total_rounds": room["total_rounds"],
-                    "drawer": room["players"][drawer_id]["username"]
-                }, to=room["player_sids"].get(drawer_id))
-                socketio.emit("round_started", {
-                    "mode": "classic",
-                    "drawer": room["players"][drawer_id]["username"],
-                    "drawer_is": drawer_id,
-                    "round": turn,
-                    "total_rounds": room["total_rounds"],
-                    "time": room["settings"]["drawing_time"],
-                    "phase": "word_select"
-                }, to=code)
-                wait_for_word_selection(code, game_token, room["settings"]["prompt_time"])
-                if room["game_token"] != game_token or room["word"] is None:
-                    continue
-                run_drawing_round(code, game_token)
-            else:
-                socketio.emit("prompt_request", {
-                    "round": turn,
-                    "total_rounds": room["total_rounds"],
-                    "time": room["settings"]["prompt_time"]
-                }, to=room["player_sids"].get(drawer_id))
-                socketio.emit("round_started", {
-                    "mode": "sentence",
-                    "drawer": room["players"][drawer_id]["username"],
-                    "drawer_is": drawer_id,
-                    "round": turn,
-                    "total_rounds": room["total_rounds"],
-                    "time": room["settings"]["prompt_time"],
-                    "phase": "prompt_submit"
-                }, to=code)
-                wait_for_prompt(code, game_token, room["settings"]["prompt_time"])
-                if room["game_token"] != game_token or room["sentence"] is None:
-                    continue
-                run_drawing_round(code, game_token)
+            choices = random.sample(WORDS, 3)
+            room["choices"] = choices
+            socketio.emit("word_options", {
+                "choices": choices,
+                "round": turn,
+                "total_rounds": room["total_rounds"],
+                "drawer": room["players"][drawer_id]["username"]
+            }, to=room["player_sids"].get(drawer_id))
+            socketio.emit("round_started", {
+                "mode": "classic",
+                "drawer": room["players"][drawer_id]["username"],
+                "drawer_is": drawer_id,
+                "round": turn,
+                "total_rounds": room["total_rounds"],
+                "time": room["settings"]["drawing_time"],
+                "phase": "word_select"
+            }, to=code)
+            wait_for_word_selection(code, game_token, room["settings"]["prompt_time"])
+            if room["game_token"] != game_token or room["word"] is None:
+                continue
+            run_drawing_round(code, game_token)
 
+    finish_game(code, game_token)
+
+
+def finish_game(code, game_token):
     room = rooms.get(code)
-    if room and room["game_token"] == game_token:
+    if not room:
+        return
+    with room["lock"]:
+        if room["game_token"] != game_token:
+            return
         room["finished"] = True
         room["started"] = False
         room["phase"] = "finished"
@@ -436,10 +647,178 @@ def run_turns(code, game_token):
              "streak": p["streak"]}
             for p in room["players"].values()
         ], key=lambda p: p["score"], reverse=True)
-        socketio.emit("game_over", {
-            "rankings": rankings,
-            "host_id": room["host"]
+        host_id = room["host"]
+        results = public_results(room) if room["settings"]["mode"] == "sentence" else []
+    socketio.emit("game_over", {
+        "rankings": rankings,
+        "host_id": host_id,
+        "results": results
+    }, to=code)
+
+
+def run_sentence_cycle(code, game_token, cycle_number):
+    room = rooms.get(code)
+    if not room or room["game_token"] != game_token:
+        return
+    with room["lock"]:
+        participants = [
+            player_id for player_id in room["players"]
+            if room["player_sids"].get(player_id)
+        ]
+    if len(participants) < 2:
+        socketio.emit("sentence_cycle_skipped", {
+            "cycle": cycle_number,
+            "message": "At least two connected players are needed for a prompt cycle."
         }, to=code)
+        return
+
+    with room["lock"]:
+        room["cycle"] = cycle_number
+        room["cycle_participants"] = participants
+        room["prompts"] = {}
+        room["assignments"] = {}
+        room["current_assignment"] = None
+        room["drawing_submissions"] = {}
+        room["phase"] = "prompt_submit"
+        room["drawer"] = None
+        room["sentence"] = None
+        room["history"] = []
+        room["time_left"] = room["settings"]["prompt_time"]
+
+    socketio.emit("clear_canvas", {}, to=code)
+    socketio.emit("round_started", {
+        "mode": "sentence",
+        "drawer": "",
+        "drawer_is": None,
+        "round": room["round"],
+        "total_rounds": room["total_rounds"],
+        "cycle": cycle_number,
+        "total_cycles": room["settings"]["rounds"],
+        "time": room["settings"]["prompt_time"],
+        "phase": "prompt_submit",
+        "players": len(participants)
+    }, to=code)
+    for player_id in participants:
+        sid = room["player_sids"].get(player_id)
+        if sid:
+            socketio.emit("prompt_request", {
+                "cycle": cycle_number,
+                "total_cycles": room["settings"]["rounds"],
+                "time": room["settings"]["prompt_time"],
+                "submitted_count": 0,
+                "required_count": len(participants),
+                "already_submitted": False
+            }, to=sid)
+
+    wait_for_sentence_prompts(code, game_token, room["settings"]["prompt_time"])
+    room = rooms.get(code)
+    if not room or room["game_token"] != game_token:
+        return
+    with room["lock"]:
+        room["phase"] = "prompt_assign"
+        active = [
+            player_id for player_id in room["cycle_participants"]
+            if player_id in room["players"]
+            and room["player_sids"].get(player_id)
+            and player_id in room["prompts"]
+        ]
+        if len(active) < 2:
+            room["phase"] = "cycle_skipped"
+            room["drawer"] = None
+            room["sentence"] = None
+            socketio.emit("sentence_cycle_skipped", {
+                "cycle": cycle_number,
+                "message": "At least two players must submit prompts to continue."
+            }, to=code)
+            return
+
+        authors = assign_prompt_authors(active)
+        room["cycle_participants"] = active
+        room["assignments"] = {}
+        for artist_id, author_id in authors.items():
+            author = room["players"][author_id]
+            artist = room["players"][artist_id]
+            room["assignments"][artist_id] = {
+                "id": secrets.token_hex(12),
+                "author_id": author_id,
+                "author": author["username"],
+                "author_avatar": author["avatar"],
+                "artist_id": artist_id,
+                "artist": artist["username"],
+                "artist_avatar": artist["avatar"],
+                "sentence": room["prompts"][author_id]
+            }
+
+    socketio.emit("prompt_assignment", {
+        "cycle": cycle_number,
+        "total_cycles": room["settings"]["rounds"],
+        "players": len(active),
+        "message": "Prompts assigned. Get ready to draw!"
+    }, to=code)
+
+    draw_order = list(active)
+    random.shuffle(draw_order)
+    for assignment_index, drawer_id in enumerate(draw_order, start=1):
+        room = rooms.get(code)
+        if not room or room["game_token"] != game_token:
+            return
+        if len(room["players"]) < 2:
+            break
+        assignment = room["assignments"].get(drawer_id)
+        if not assignment:
+            continue
+        with room["lock"]:
+            room["round"] += 1
+            room["drawer"] = drawer_id
+            room["sentence"] = assignment["sentence"]
+            room["current_assignment"] = assignment
+            room["history"] = []
+            room["guessed"] = set()
+            room["phase"] = "drawing"
+        socketio.emit("clear_canvas", {}, to=code)
+        socketio.emit("drawing_started", {
+            "mode": "sentence",
+            "drawer": room["players"][drawer_id]["username"],
+            "drawer_is": drawer_id,
+            "round": room["round"],
+            "total_rounds": room["total_rounds"],
+            "cycle": cycle_number,
+            "total_cycles": room["settings"]["rounds"],
+            "assignment_index": assignment_index,
+            "assignment_count": len(draw_order),
+            "time": room["settings"]["drawing_time"],
+            "word_length": None
+        }, to=code)
+        run_drawing_round(code, game_token)
+
+
+def wait_for_sentence_prompts(code, game_token, seconds):
+    for remaining in range(seconds, 0, -1):
+        room = rooms.get(code)
+        if not room or room["game_token"] != game_token:
+            return
+        with room["lock"]:
+            active = [
+                player_id for player_id in room["cycle_participants"]
+                if player_id in room["players"]
+            ]
+            room["cycle_participants"] = active
+            submitted_count = sum(player_id in room["prompts"] for player_id in active)
+            required_count = len(active)
+            room["time_left"] = remaining
+        socketio.emit("prompt_progress", {
+            "cycle": room["cycle"],
+            "submitted_count": submitted_count,
+            "required_count": required_count,
+            "time": remaining
+        }, to=code)
+        socketio.emit("timer_update", {
+            "time": remaining,
+            "phase": "prompt_submit"
+        }, to=code)
+        if submitted_count >= required_count:
+            return
+        socketio.sleep(1)
 
 
 def wait_for_word_selection(code, game_token, seconds):
@@ -466,21 +845,6 @@ def wait_for_word_selection(code, game_token, seconds):
         room["word"] = random.choice(choices) if choices else random.choice(WORDS)
 
 
-def wait_for_prompt(code, game_token, seconds):
-    room = rooms.get(code)
-    if not room:
-        return
-    for remaining in range(seconds, 0, -1):
-        room = rooms.get(code)
-        if not room or room["game_token"] != game_token:
-            return
-        room["time_left"] = remaining
-        socketio.emit("timer_update", {"time": remaining, "phase": "prompt_submit"}, to=code)
-        if room["sentence"] is not None:
-            return
-        socketio.sleep(1)
-
-
 @socketio.on("select_word")
 def select_word(data):
     code, room, player_id = get_room()
@@ -504,35 +868,124 @@ def select_word(data):
 @socketio.on("submit_prompt")
 def submit_prompt(data):
     code, room, player_id = get_room()
-    if not room or room["phase"] != "prompt_submit" or room["drawer"] != player_id:
+    if (
+        not room
+        or room["settings"]["mode"] != "sentence"
+        or room["phase"] != "prompt_submit"
+        or player_id not in room["cycle_participants"]
+    ):
         return
-    sentence = str(data.get("sentence", "")).strip()
+    if not isinstance(data, dict):
+        emit("room_error", {"message": "Prompt submission is invalid."})
+        return
+    sentence_value = data.get("sentence")
+    if not isinstance(sentence_value, str):
+        emit("room_error", {"message": "Prompt must be text."})
+        return
+    sentence = sentence_value.strip()
     if not 3 <= len(sentence) <= 100:
         emit("room_error", {"message": "Prompt must contain 3-100 characters."})
         return
-    normalized = normalize_answer(sentence)
+    normalized = normalize_prompt(sentence)
+    if not normalized:
+        emit("room_error", {"message": "Prompt must contain at least one word."})
+        return
     if any(re.search(rf"\b{re.escape(word)}\b", normalized) for word in PROFANE_WORDS):
         emit("room_error", {"message": "Please use a suitable prompt."})
         return
 
-    alternatives = []
-    raw_alternatives = data.get("alternatives", [])
-    if isinstance(raw_alternatives, list):
-        alternatives = [str(value).strip()[:100] for value in raw_alternatives[:3] if str(value).strip()]
-    room["sentence"] = sentence
-    room["alternatives"] = alternatives
-    room["phase"] = "drawing"
-    # No secret prompt is included in payloads to guessers.
+    with room["lock"]:
+        if (
+            room["phase"] != "prompt_submit"
+            or player_id not in room["cycle_participants"]
+            or player_id not in room["players"]
+        ):
+            emit("room_error", {"message": "The prompt-writing phase has ended."})
+            return
+        if player_id in room["prompts"]:
+            emit("room_error", {"message": "You already submitted a prompt this cycle."})
+            return
+        if any(normalize_prompt(prompt) == normalized for prompt in room["prompts"].values()):
+            emit("room_error", {"message": "That prompt was already submitted. Write a different one."})
+            return
+        room["prompts"][player_id] = sentence
+        submitter_name = room["players"][player_id]["username"]
+        submitted_count = len(room["prompts"])
+        required_count = len(room["cycle_participants"])
     socketio.emit("prompt_submitted", {
-        "drawer": room["players"][player_id]["username"],
+        "drawer": submitter_name,
+        "cycle": room["cycle"],
+        "submitted_count": submitted_count,
+        "required_count": required_count,
         "round": room["round"],
         "total_rounds": room["total_rounds"]
     }, to=code)
 
 
+@socketio.on("submit_drawing")
+def submit_drawing(data):
+    code, room, player_id = get_room()
+    if (
+        not room
+        or not room["started"]
+        or room["finished"]
+        or room["settings"]["mode"] != "sentence"
+        or room["phase"] != "drawing_review"
+        or room["drawer"] != player_id
+    ):
+        return
+    if not isinstance(data, dict):
+        emit("room_error", {"message": "Drawing submission is invalid."})
+        return
+    assignment = room.get("current_assignment")
+    assignment_id = str(data.get("assignment_id", ""))
+    if not assignment or assignment_id != assignment["id"]:
+        emit("room_error", {"message": "This drawing does not match the current assignment."})
+        return
+    if assignment_id in room["drawing_submissions"]:
+        emit("room_error", {"message": "You already submitted this drawing."})
+        return
+
+    image = str(data.get("image", ""))
+    prefix = "data:image/png;base64,"
+    if not image.startswith(prefix) or len(image) > (MAX_DRAWING_BYTES * 4 // 3) + 128:
+        emit("room_error", {"message": "Drawing image is invalid or too large."})
+        return
+    try:
+        image_bytes = base64.b64decode(image[len(prefix):], validate=True)
+    except (ValueError, base64.binascii.Error):
+        emit("room_error", {"message": "Drawing image is invalid."})
+        return
+    if (
+        len(image_bytes) > MAX_DRAWING_BYTES
+        or not is_valid_png(image_bytes)
+    ):
+        emit("room_error", {"message": "Drawing must be a valid PNG under 2 MB."})
+        return
+
+    with room["lock"]:
+        current_assignment = room.get("current_assignment")
+        if (
+            room["phase"] != "drawing_review"
+            or room["drawer"] != player_id
+            or not current_assignment
+            or current_assignment["id"] != assignment_id
+        ):
+            emit("room_error", {"message": "The drawing submission window has ended."})
+            return
+        if assignment_id in room["drawing_submissions"]:
+            emit("room_error", {"message": "You already submitted this drawing."})
+            return
+        room["drawing_submissions"][assignment_id] = image_bytes
+    emit("drawing_received", {"assignment_id": assignment_id})
+
+
 def run_drawing_round(code, game_token):
     room = rooms.get(code)
     if not room:
+        return
+    if room["settings"]["mode"] == "sentence":
+        run_sentence_drawing_round(code, game_token)
         return
     answer = room["word"] if room["settings"]["mode"] == "classic" else room["sentence"]
     room["phase"] = "drawing"
@@ -593,6 +1046,120 @@ def run_drawing_round(code, game_token):
     socketio.sleep(4)
 
 
+def run_sentence_drawing_round(code, game_token):
+    room = rooms.get(code)
+    if not room or room["game_token"] != game_token:
+        return
+    assignment = room.get("current_assignment")
+    if not assignment:
+        return
+    drawer_id = room["drawer"]
+    room["phase"] = "drawing"
+    room["time_left"] = room["settings"]["drawing_time"]
+    socketio.emit("clear_canvas", {}, to=code)
+    drawer_sid = room["player_sids"].get(drawer_id)
+    if drawer_sid:
+        socketio.emit("your_prompt", {
+            "sentence": assignment["sentence"],
+            "assignment_id": assignment["id"],
+            "cycle": room["cycle"]
+        }, to=drawer_sid)
+
+    remaining = room["settings"]["drawing_time"]
+    disconnected_seconds = 0
+    while remaining >= 0:
+        room = rooms.get(code)
+        if not room or room["game_token"] != game_token:
+            return
+        if drawer_id not in room["players"]:
+            break
+        if not room["player_sids"].get(drawer_id):
+            disconnected_seconds += 1
+            if disconnected_seconds >= 30:
+                break
+            socketio.sleep(1)
+            continue
+        disconnected_seconds = 0
+        room["time_left"] = remaining
+        socketio.emit("timer_update", {"time": remaining, "phase": "drawing"}, to=code)
+        if remaining == 0:
+            break
+        socketio.sleep(1)
+        remaining -= 1
+
+    room = rooms.get(code)
+    if not room or room["game_token"] != game_token:
+        return
+    room["phase"] = "drawing_review"
+    socketio.emit("drawing_ended", {
+        "assignment_id": assignment["id"]
+    }, to=code)
+
+    image_bytes = None
+    for _ in range(5):
+        with room["lock"]:
+            image_bytes = room["drawing_submissions"].get(assignment["id"])
+        if image_bytes:
+            break
+        socketio.sleep(1)
+
+    with room["lock"]:
+        room["phase"] = "scoring"
+        image_bytes = room["drawing_submissions"].get(assignment["id"])
+    if image_bytes:
+        score, explanation, judge = judge_drawing(
+            assignment["sentence"], image_bytes, list(room["history"])
+        )
+    else:
+        score = 0
+        explanation = "No drawing image was received before the submission deadline."
+        judge = "unavailable"
+
+    room = rooms.get(code)
+    if not room or room["game_token"] != game_token:
+        return
+    with room["lock"]:
+        room["phase"] = "result_display"
+        artist = room["players"].get(drawer_id)
+        if artist:
+            artist["score"] += score
+            artist["streak"] = artist["streak"] + 1 if score >= 550 else 0
+
+    result_id = secrets.token_hex(12)
+    result = {
+        "id": result_id,
+        "cycle": room["cycle"],
+        "prompt": assignment["sentence"],
+        "author": assignment["author"],
+        "author_avatar": assignment["author_avatar"],
+        "artist": assignment["artist"],
+        "artist_avatar": assignment["artist_avatar"],
+        "score": score,
+        "band": score_band(score),
+        "judge": judge,
+        "explanation": explanation,
+        "image_url": f"/room/{code}/results/{result_id}.png" if image_bytes else None,
+        "image_bytes": image_bytes
+    }
+    room["results"].append(result)
+    players = get_players(code)
+    socketio.emit("drawing_scored", {
+        "artist": assignment["artist"],
+        "score": score,
+        "band": result["band"],
+        "judge": judge,
+        "players": players
+    }, to=code)
+    socketio.emit("round_ended", {
+        "mode": "sentence",
+        "players": players,
+        "round": room["round"],
+        "score": score,
+        "artist": assignment["artist"]
+    }, to=code)
+    socketio.sleep(2)
+
+
 @socketio.on("game_join")
 def game_join(data):
     code = str(data.get("code", "")).strip().upper()
@@ -607,9 +1174,11 @@ def game_join(data):
     if not room["started"] and not room["finished"]:
         emit("room_error", {"message": "Game hasn't started yet!"})
         return
-    room["player_sids"][player_id] = request.sid
+    with room["lock"]:
+        room["player_sids"][player_id] = request.sid
     player_rooms[request.sid] = player_id
     join_room(code)
+    resume_drawing_submission = False
 
     emit("game_state", {
         "players": get_players(code),
@@ -620,23 +1189,51 @@ def game_join(data):
         "total_rounds": room["total_rounds"],
         "mode": room["settings"]["mode"],
         "phase": room["phase"],
-        "time": room["time_left"]
+        "time": room["time_left"],
+        "cycle": room["cycle"],
+        "total_cycles": room["settings"]["rounds"],
+        "submitted_count": len(room["prompts"]),
+        "required_count": len(room["cycle_participants"])
     })
     if room["finished"]:
         rankings = sorted(get_players(code), key=lambda p: p["score"], reverse=True)
-        emit("game_over", {"rankings": rankings, "host_id": room["host"]})
+        emit("game_over", {
+            "rankings": rankings,
+            "host_id": room["host"],
+            "results": public_results(room) if room["settings"]["mode"] == "sentence" else []
+        })
     if room["drawer"] == player_id:
         if room["settings"]["mode"] == "classic" and room["phase"] == "word_select":
             emit("word_options", {"choices": room.get("choices", []),
                                   "round": room["round"], "total_rounds": room["total_rounds"]})
         elif room["settings"]["mode"] == "classic" and room["word"]:
             emit("your_word", {"word": room["word"]})
-        elif room["settings"]["mode"] == "sentence" and room["phase"] == "prompt_submit":
-            emit("prompt_request", {"round": room["round"], "total_rounds": room["total_rounds"],
-                                    "time": room["time_left"]})
-        elif room["settings"]["mode"] == "sentence" and room["sentence"]:
-            emit("your_prompt", {"sentence": room["sentence"]})
+    if room["settings"]["mode"] == "sentence" and room["phase"] == "prompt_submit":
+        emit("prompt_request", {
+            "cycle": room["cycle"],
+            "total_cycles": room["settings"]["rounds"],
+            "time": room["time_left"],
+            "submitted_count": len(room["prompts"]),
+            "required_count": len(room["cycle_participants"]),
+            "already_submitted": player_id in room["prompts"]
+        })
+    elif (
+        room["settings"]["mode"] == "sentence"
+        and room["phase"] in ("drawing", "drawing_review")
+        and room["drawer"] == player_id
+        and room.get("current_assignment")
+    ):
+        emit("your_prompt", {
+            "sentence": room["current_assignment"]["sentence"],
+            "assignment_id": room["current_assignment"]["id"],
+            "cycle": room["cycle"]
+        })
+        resume_drawing_submission = room["phase"] == "drawing_review"
     emit("redraw", {"history": room["history"]})
+    if resume_drawing_submission:
+        emit("drawing_ended", {
+            "assignment_id": room["current_assignment"]["id"]
+        })
 
 
 @socketio.on("replay_game")
@@ -659,6 +1256,13 @@ def replay_game():
     room["sentence"] = None
     room["guessed"] = set()
     room["history"] = []
+    room["cycle"] = 0
+    room["cycle_participants"] = []
+    room["prompts"] = {}
+    room["assignments"] = {}
+    room["current_assignment"] = None
+    room["drawing_submissions"] = {}
+    room["results"] = []
     room["phase"] = "lobby"
     room["game_token"] = secrets.token_hex(12)
     for player in room["players"].values():
@@ -718,7 +1322,12 @@ def clear_canvas():
 @socketio.on("undo")
 def undo():
     code, room, player_id = get_room()
-    if not room or room["drawer"] != player_id or not room["history"]:
+    if (
+        not room
+        or room["phase"] != "drawing"
+        or room["drawer"] != player_id
+        or not room["history"]
+    ):
         return
     last = room["history"][-1]["s"]
     room["history"] = [h for h in room["history"] if h["s"] != last]
@@ -740,6 +1349,13 @@ def send_chat(data):
     is_drawer = room["drawer"] == player_id
     already = player_id in room["guessed"]
     mode = room["settings"]["mode"]
+    if mode == "sentence":
+        socketio.emit("new_chat", {
+            "username": player["username"],
+            "avatar": player["avatar"],
+            "message": message
+        }, to=code)
+        return
     answer = room["word"] if mode == "classic" else room["sentence"]
     accepted = [answer] + room.get("alternatives", []) if answer else []
 
@@ -785,18 +1401,24 @@ def leave_room():
     code, room, player_id = get_room()
     if not room:
         return
-    sid = request.sid
-    room["player_sids"].pop(player_id, None)
-    room["players"].pop(player_id, None)
-    player_rooms.pop(sid, None)
-    if room["host"] == player_id:
-        room["host"] = next(iter(room["players"]), None)
-    if not room["players"]:
+    with room["lock"]:
+        room["player_sids"].pop(player_id, None)
+        room["players"].pop(player_id, None)
+        if room["phase"] == "prompt_submit":
+            room["cycle_participants"] = [
+                participant for participant in room["cycle_participants"]
+                if participant != player_id
+            ]
+        if room["host"] == player_id:
+            room["host"] = next(iter(room["players"]), None)
+        empty = not room["players"]
+        if room["started"] and room["drawer"] == player_id:
+            room["time_left"] = 0
+    player_rooms.pop(request.sid, None)
+    if empty:
         rooms.pop(code, None)
         return
     send_room_update(code)
-    if room["started"] and room["drawer"] == player_id:
-        room["time_left"] = 0
 
 
 @socketio.on("disconnect")
@@ -804,14 +1426,18 @@ def handle_disconnect():
     player_id = player_rooms.pop(request.sid, None)
     if not player_id:
         return
-    for code, room in rooms.items():
-        if room["player_sids"].get(player_id) == request.sid:
+    for code, room in list(rooms.items()):
+        with room["lock"]:
+            if room["player_sids"].get(player_id) != request.sid:
+                continue
             room["player_sids"].pop(player_id, None)
-            socketio.emit("player_disconnected", {
-                "username": room["players"][player_id]["username"]
-            }, to=code)
-            send_room_update(code)
-            break
+            player = room["players"].get(player_id)
+            username_value = player["username"] if player else "A player"
+        socketio.emit("player_disconnected", {
+            "username": username_value
+        }, to=code)
+        send_room_update(code)
+        break
 
 
 if __name__ == "__main__":
