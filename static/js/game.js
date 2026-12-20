@@ -40,6 +40,7 @@ let tool = "brush", color = COLORS[0], brushSize = 6, strokeNo = 0;
 let history = [], roundTime = 60, currentDrawer = "", players = [];
 let guessed = new Set(), prevScores = {}, prevRanks = {}, tipIndex = 0;
 let currentMode = "classic", currentAssignmentId = null;
+let manualAssignmentId = null;
 
 // ---------- Canvas ----------
 function sizeCanvas(c, rect) {
@@ -230,23 +231,31 @@ socket.on("disconnect", () => { drawingStatus.textContent = "Reconnecting…"; }
 socket.on("room_error", (d) => {
     fx.toast(d.message);
     if (!$("promptOverlay").hidden) $("submitPromptButton").disabled = false;
+    if (!$("manualJudgeOverlay").hidden) {
+        $("submitManualScore").disabled = false;
+        $("manualJudgeStatus").textContent = d.message;
+    }
     if (/lobby|exists/i.test(d.message)) setTimeout(() => (window.location.href = "/"), 1800);
 });
 
 socket.on("game_state", (d) => {
     currentDrawer = d.drawer;
     currentMode = d.mode || currentMode;
-    setRole(d.is_drawer);
+    setRole(d.is_drawer && d.phase === "drawing");
     if (currentMode === "sentence") {
         arenaTitle.textContent = "Draw someone else's sentence";
         roleText.textContent = d.phase === "prompt_submit"
             ? "EVERYONE WRITES"
+            : d.phase === "manual_judging" ? "MANUAL JUDGING"
             : d.is_drawer ? "YOUR SECRET SENTENCE" : "SENTENCE RELAY";
         wordDisplay.textContent = d.phase === "prompt_submit"
             ? "Write a scene for another player"
+            : d.phase === "manual_judging" ? "Waiting for a manual score"
             : d.is_drawer ? "Loading your prompt…" : "SECRET SENTENCE";
         $("phaseLabel").textContent = d.phase === "prompt_submit"
             ? `Cycle ${d.cycle || 1} · waiting for prompts`
+            : d.phase === "manual_judging"
+                ? `Manual score · waiting for ${d.manual_judge || "a judge"}`
             : d.phase === "drawing" ? `${d.drawer} is drawing` : "Sentence relay";
         $("promptProgress").textContent = `${d.submitted_count || 0} / ${d.required_count || 0} prompts`;
         setChatMode("sentence");
@@ -427,10 +436,70 @@ socket.on("drawing_received", (d) => {
     }
 });
 
+function scoreBandLabel(score) {
+    if (score === 1000) return "Perfect match";
+    if (score >= 900) return "Extremely accurate";
+    if (score >= 750) return "Very accurate";
+    if (score >= 550) return "Good match";
+    if (score >= 300) return "Partially accurate";
+    if (score >= 100) return "Weak match";
+    return "Unrelated";
+}
+
+function updateManualScorePreview() {
+    const score = Number($("manualScore").value);
+    $("manualScoreValue").textContent = `${score} / 1,000 · ${scoreBandLabel(score)}`;
+}
+
+$("manualScore").addEventListener("input", updateManualScorePreview);
+$("manualJudgeForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const explanation = $("manualExplanation").value.trim();
+    if (!manualAssignmentId || !explanation) {
+        fx.toast("Add a short explanation for your score.");
+        return;
+    }
+    $("submitManualScore").disabled = true;
+    $("manualJudgeStatus").textContent = "Submitting your score…";
+    socket.emit("submit_manual_score", {
+        assignment_id: manualAssignmentId,
+        score: Number($("manualScore").value),
+        explanation
+    });
+});
+
+socket.on("manual_judging_started", (d) => {
+    roundTime = d.time;
+    roleText.textContent = "MANUAL JUDGING";
+    wordDisplay.textContent = "Waiting for the drawing score";
+    $("phaseLabel").textContent = `${d.judge} is reviewing ${d.artist}'s drawing`;
+});
+
+socket.on("manual_judge_request", (d) => {
+    manualAssignmentId = d.assignment_id;
+    $("manualJudgePeople").textContent =
+        `Prompt by ${d.author} · drawn by ${d.artist} · judged by ${d.judge}`;
+    $("manualJudgePrompt").textContent = `“${d.prompt}”`;
+    $("manualJudgeImage").src = d.image;
+    $("manualScore").value = 500;
+    $("manualExplanation").value = "";
+    $("manualJudgeStatus").textContent = "Use the prompt and drawing to choose a fair score.";
+    $("submitManualScore").disabled = false;
+    updateManualScorePreview();
+    $("manualJudgeOverlay").hidden = false;
+});
+
+socket.on("manual_score_received", () => {
+    $("manualJudgeOverlay").hidden = true;
+    manualAssignmentId = null;
+    sys("Manual score submitted. Updating the leaderboard.");
+});
+
 socket.on("timer_update", (d) => {
     const phaseName = d.phase === "prompt_submit"
         ? "PROMPT TIME"
-        : d.phase === "word_select" ? "WORD PICK" : "DRAW TIME";
+        : d.phase === "word_select" ? "WORD PICK"
+        : d.phase === "manual_judging" ? "JUDGE TIME" : "DRAW TIME";
     timerDisplay.innerHTML = `<span>◷</span> <strong>${phaseName} · ${d.time}s</strong>`;
     const low = d.time <= 10;
     timerDisplay.classList.toggle("timer-warning", low);
@@ -546,9 +615,13 @@ socket.on("game_over", (d) => {
 });
 
 socket.on("drawing_scored", (d) => {
+    $("manualJudgeOverlay").hidden = true;
     renderBoard(d.players);
     const who = d.artist === username ? "Your drawing" : `${d.artist}'s drawing`;
-    sys(`${who}: ${d.score} points · ${d.band} · ${d.judge}.`, "good");
+    const judge = d.judge === "manual"
+        ? `Manual review by ${d.judge_name || "a player"}`
+        : d.judge;
+    sys(`${who}: ${d.score} points · ${d.band} · ${judge}.`, "good");
     if (d.artist === username) fx.toast(`🎨 ${d.score} points · ${d.band}`);
 });
 
@@ -874,6 +947,8 @@ function renderSentenceResults(results) {
         method.className = "sentence-result-method";
         method.textContent = result.judge === "AI"
             ? "AI judged"
+            : result.judge === "manual"
+                ? `Manual review by ${result.judge_name || "a player"}`
             : result.judge === "effort fallback"
                 ? "Effort fallback · not semantic"
                 : "Not judged";

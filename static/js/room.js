@@ -14,8 +14,9 @@ const randomAvatarButton = document.getElementById("randomAvatar");
 const username = sessionStorage.getItem("username");
 let playerId = sessionStorage.getItem("playerId");
 let myAvatar = sessionStorage.getItem("avatar") || "";
-let allAvatars = [];
+let allAvatars = JSON.parse(lobby.dataset.avatars || "[]");
 let lastPlayers = [];
+let isInRoom = false;
 
 if (!playerId) {
     playerId = crypto.randomUUID();
@@ -28,11 +29,18 @@ socket.on("connect", () => {
 });
 
 socket.on("joined_room", (data) => {
+    isInRoom = true;
     startButton.hidden = !data.is_host;
     roomMessage.textContent = `Welcome, ${data.username}! Choose an avatar and wait for friends.`;
     myAvatar = data.avatar;
-    allAvatars = data.avatars;
+    allAvatars = data.avatars || allAvatars;
     sessionStorage.setItem("avatar", myAvatar);
+    renderPicker();
+});
+
+socket.on("disconnect", () => {
+    isInRoom = false;
+    roomMessage.textContent = "Reconnecting to room...";
     renderPicker();
 });
 
@@ -74,7 +82,10 @@ socket.on("avatar_set", (data) => {
 });
 
 function renderPicker() {
-    myLabel.textContent = myAvatar ? `Selected: ${pixelAvatarName(myAvatar)}` : "Choose a look";
+    myLabel.textContent = !isInRoom
+        ? "Connecting to room..."
+        : myAvatar ? `Selected: ${pixelAvatarName(myAvatar)}` : "Choose a look";
+    randomAvatarButton.disabled = !isInRoom;
     picker.innerHTML = "";
 
     const takenBy = {};
@@ -87,11 +98,13 @@ function renderPicker() {
         btn.setAttribute("role", "option");
 
         const owner = takenBy[icon];
-        const mine = icon === myAvatar;
+        const mine = isInRoom && icon === myAvatar;
         btn.classList.toggle("selected", mine);
         btn.setAttribute("aria-selected", mine);
-        btn.disabled = !!owner && !mine;
-        btn.title = mine ? "Your avatar" : owner ? `Taken by ${owner}` : pixelAvatarName(icon);
+        btn.disabled = !isInRoom || (!!owner && !mine);
+        btn.title = !isInRoom
+            ? "Connect to the room to choose this avatar"
+            : mine ? "Your avatar" : owner ? `Taken by ${owner}` : pixelAvatarName(icon);
         renderPlayerAvatar(btn, icon);
 
         btn.addEventListener("click", () => socket.emit("set_avatar", { avatar: icon }));
@@ -100,7 +113,7 @@ function renderPicker() {
 }
 
 randomAvatarButton.addEventListener("click", () => {
-    socket.emit("set_avatar", { avatar: "random" });
+    if (isInRoom) socket.emit("set_avatar", { avatar: "random" });
 });
 
 socket.on("room_update", (data) => {
@@ -146,6 +159,8 @@ socket.on("room_update", (data) => {
     }
     renderPicker();
 });
+
+renderPicker();
 
 startButton.addEventListener("click", () => {
     startButton.disabled = true;

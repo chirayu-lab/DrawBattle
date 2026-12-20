@@ -278,6 +278,7 @@ footer>span b{color:var(--ink)}
   background:#fff4cf;box-shadow:2px 2px 0 var(--ink);font-weight:800
 }
 .random-avatar:hover{transform:translate(-1px,-1px);box-shadow:3px 3px 0 var(--ink)}
+.random-avatar:disabled{opacity:.55;cursor:wait;transform:none;box-shadow:2px 2px 0 var(--ink)}
 .avatar-picker{grid-template-columns:repeat(8,minmax(0,1fr))}
 .avatar-option{min-width:0;overflow:hidden;padding:4px}
 .avatar-option img{width:100%;height:100%;image-rendering:pixelated}
@@ -407,8 +408,26 @@ img.cat3d-avatar{image-rendering:auto}
 }
 .sentence-result-method{display:inline-block;margin-top:7px;background:#fff4cf}
 .sentence-result-explanation{margin:7px 0 0;color:#716b87;font-size:10px;line-height:1.5}
+.manual-judge-card{max-height:calc(100vh - 110px);overflow-y:auto}
+.manual-judge-card blockquote{
+  margin:8px 0;padding:10px;border-left:4px solid var(--purple);
+  border-radius:5px;background:#efe9ff;font-size:13px;font-weight:800
+}
+.manual-judge-image{
+  display:block;width:100%;max-height:220px;object-fit:contain;
+  border:2px solid var(--ink);border-radius:10px;background:#fff
+}
+.manual-score-label{display:flex;justify-content:space-between;gap:8px;margin-top:14px;font-weight:800}
+.manual-score-label output{font-family:'Fredoka',sans-serif;color:var(--purple)}
+#manualScore{width:100%;accent-color:var(--purple)}
+.manual-score-bands{display:flex;justify-content:space-between;color:#716b87;font-size:9px;font-weight:800}
+.manual-explanation-label{display:block;margin:12px 0 6px;font-size:12px;font-weight:800}
+.manual-judge-card textarea{min-height:70px}
+.manual-judge-card .play-again-button:disabled{opacity:.6;cursor:wait}
 @media(max-width:650px){
   .phase-progress{align-items:flex-start;font-size:11px}
   .game-over-card.sentence-results-open{padding:22px 14px}
   .sentence-result-cards{grid-template-columns:1fr}
+  .manual-judge-card{padding:20px;max-height:calc(100vh - 92px)}
+  .manual-judge-image{max-height:160px}
 }

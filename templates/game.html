@@ -69,6 +69,30 @@
                 </div>
             </div>
 
+            <div class="prompt-overlay" id="manualJudgeOverlay" hidden>
+                <section class="prompt-card manual-judge-card" aria-labelledby="manualJudgeTitle">
+                    <span class="eyebrow">MANUAL DRAWING REVIEW</span>
+                    <h2 id="manualJudgeTitle">How well does the drawing match?</h2>
+                    <p id="manualJudgePeople" class="prompt-status"></p>
+                    <blockquote id="manualJudgePrompt"></blockquote>
+                    <img id="manualJudgeImage" class="manual-judge-image" alt="Submitted drawing">
+                    <form id="manualJudgeForm">
+                        <label class="manual-score-label" for="manualScore">
+                            Accuracy score <output id="manualScoreValue" for="manualScore">500 / 1,000</output>
+                        </label>
+                        <input id="manualScore" type="range" min="0" max="1000" step="1" value="500">
+                        <div class="manual-score-bands" aria-hidden="true">
+                            <span>Unrelated</span><span>Partial</span><span>Good</span><span>Perfect</span>
+                        </div>
+                        <label class="manual-explanation-label" for="manualExplanation">Why this score?</label>
+                        <textarea id="manualExplanation" maxlength="300" required
+                                  placeholder="Mention what matched the prompt and what was missing."></textarea>
+                        <p id="manualJudgeStatus" class="prompt-status">Use the prompt and drawing to choose a fair score.</p>
+                        <button type="submit" class="play-again-button" id="submitManualScore">Submit score</button>
+                    </form>
+                </section>
+            </div>
+
             <div class="word-options" id="wordOptions" hidden></div>
 
             <div class="canvas-card">

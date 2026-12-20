@@ -30,7 +30,8 @@
         </a>
 
         <section class="lobby-card" id="lobby"
-                 data-room-code="{{ room_code }}">
+                 data-room-code="{{ room_code }}"
+                 data-avatars="{{ avatars|tojson|forceescape }}">
 
             <div class="lobby-badge">
                 <span></span> WAITING ROOM

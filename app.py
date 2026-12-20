@@ -134,6 +134,27 @@ def score_band(score):
     return "Unrelated"
 
 
+def ai_judging_configured():
+    return bool(os.environ.get("OPENAI_API_KEY", "").strip())
+
+
+def choose_manual_judge(room, assignment):
+    artist_id = assignment["artist_id"]
+    preferred = []
+    if room.get("host") != artist_id:
+        preferred.append(room.get("host"))
+    preferred.append(assignment.get("author_id"))
+    preferred.extend(room["players"])
+    candidates = [
+        player_id for player_id in dict.fromkeys(preferred)
+        if player_id in room["players"] and player_id != artist_id
+    ]
+    return next(
+        (player_id for player_id in candidates if room["player_sids"].get(player_id)),
+        candidates[0] if candidates else None
+    )
+
+
 def fallback_drawing_score(history):
     stroke_count = len(history)
     if not stroke_count:
@@ -370,7 +391,11 @@ def home():
 
 @app.route("/room/<room_code>")
 def lobby(room_code):
-    return render_template("lobby.html", room_code=room_code.upper())
+    return render_template(
+        "lobby.html",
+        room_code=room_code.upper(),
+        avatars=AVATARS
+    )
 
 
 @app.route("/game/<room_code>")
@@ -421,6 +446,8 @@ def create_room(data=None):
         "assignments": {},
         "current_assignment": None,
         "drawing_submissions": {},
+        "manual_judge_id": None,
+        "manual_judgment": None,
         "results": [],
         "lock": threading.RLock(),
         "settings": {
@@ -557,6 +584,8 @@ def start_game(data=None):
     room["assignments"] = {}
     room["current_assignment"] = None
     room["drawing_submissions"] = {}
+    room["manual_judge_id"] = None
+    room["manual_judgment"] = None
     room["results"] = []
     room["game_token"] = secrets.token_hex(12)
     room["total_rounds"] = room["settings"]["rounds"] * len(room["players"])
@@ -679,6 +708,8 @@ def run_sentence_cycle(code, game_token, cycle_number):
         room["assignments"] = {}
         room["current_assignment"] = None
         room["drawing_submissions"] = {}
+        room["manual_judge_id"] = None
+        room["manual_judgment"] = None
         room["phase"] = "prompt_submit"
         room["drawer"] = None
         room["sentence"] = None
@@ -772,6 +803,8 @@ def run_sentence_cycle(code, game_token, cycle_number):
             room["drawer"] = drawer_id
             room["sentence"] = assignment["sentence"]
             room["current_assignment"] = assignment
+            room["manual_judge_id"] = None
+            room["manual_judgment"] = None
             room["history"] = []
             room["guessed"] = set()
             room["phase"] = "drawing"
@@ -980,6 +1013,114 @@ def submit_drawing(data):
     emit("drawing_received", {"assignment_id": assignment_id})
 
 
+def manual_judge_request(room):
+    assignment = room.get("current_assignment")
+    if not assignment:
+        return None
+    image_bytes = room["drawing_submissions"].get(assignment["id"])
+    judge_id = room.get("manual_judge_id")
+    judge = room["players"].get(judge_id)
+    if not image_bytes or not judge:
+        return None
+    return {
+        "assignment_id": assignment["id"],
+        "prompt": assignment["sentence"],
+        "author": assignment["author"],
+        "artist": assignment["artist"],
+        "image": "data:image/png;base64," + base64.b64encode(image_bytes).decode("ascii"),
+        "judge": judge["username"]
+    }
+
+
+def wait_for_manual_judgment(code, game_token, assignment, history):
+    room = rooms.get(code)
+    if not room or room["game_token"] != game_token:
+        return None
+    judge_id = choose_manual_judge(room, assignment)
+    if not judge_id:
+        score, explanation, judge = fallback_drawing_score(history)
+        return score, explanation, judge, None
+
+    with room["lock"]:
+        room["phase"] = "manual_judging"
+        room["manual_judge_id"] = judge_id
+        room["manual_judgment"] = None
+        room["time_left"] = 90
+        judge = room["players"][judge_id]["username"]
+        payload = manual_judge_request(room)
+
+    socketio.emit("manual_judging_started", {
+        "artist": assignment["artist"],
+        "judge": judge,
+        "time": 90
+    }, to=code)
+    judge_sid = room["player_sids"].get(judge_id)
+    if judge_sid and payload:
+        socketio.emit("manual_judge_request", payload, to=judge_sid)
+
+    for remaining in range(90, -1, -1):
+        room = rooms.get(code)
+        if not room or room["game_token"] != game_token:
+            return None
+        with room["lock"]:
+            judgment = room.get("manual_judgment")
+            room["time_left"] = remaining
+        if judgment:
+            return (
+                judgment["score"],
+                judgment["explanation"],
+                "manual",
+                judge
+            )
+        socketio.emit("timer_update", {
+            "time": remaining,
+            "phase": "manual_judging"
+        }, to=code)
+        if remaining:
+            socketio.sleep(1)
+
+    score, explanation, judge = fallback_drawing_score(history)
+    explanation = "Manual judging timed out. " + explanation
+    return score, explanation, judge, None
+
+
+@socketio.on("submit_manual_score")
+def submit_manual_score(data):
+    code, room, player_id = get_room()
+    if not room or not isinstance(data, dict):
+        return
+    assignment_id = str(data.get("assignment_id", ""))
+    score = data.get("score")
+    explanation = str(data.get("explanation", "")).strip()[:300]
+    with room["lock"]:
+        assignment = room.get("current_assignment")
+        if (
+            room["phase"] != "manual_judging"
+            or not assignment
+            or assignment["id"] != assignment_id
+            or room.get("manual_judge_id") != player_id
+            or player_id == assignment["artist_id"]
+        ):
+            emit("room_error", {"message": "You are not allowed to judge this drawing."})
+            return
+        if (
+            isinstance(score, bool)
+            or not isinstance(score, int)
+            or not 0 <= score <= 1000
+            or not explanation
+        ):
+            emit("room_error", {
+                "message": "Choose a score from 0 to 1,000 and add a short explanation."
+            })
+            return
+        room["manual_judgment"] = {
+            "score": score,
+            "explanation": explanation
+        }
+        room["phase"] = "scoring"
+    emit("manual_score_received", {"assignment_id": assignment_id})
+
+
 def run_drawing_round(code, game_token):
     room = rooms.get(code)
     if not room:
@@ -1106,10 +1247,25 @@ def run_sentence_drawing_round(code, game_token):
     with room["lock"]:
         room["phase"] = "scoring"
         image_bytes = room["drawing_submissions"].get(assignment["id"])
-    if image_bytes:
+    judge_name = None
+    if image_bytes and ai_judging_configured():
         score, explanation, judge = judge_drawing(
             assignment["sentence"], image_bytes, list(room["history"])
         )
+        if judge != "AI":
+            manual_result = wait_for_manual_judgment(
+                code, game_token, assignment, list(room["history"])
+            )
+            if manual_result is None:
+                return
+            score, explanation, judge, judge_name = manual_result
+    elif image_bytes:
+        manual_result = wait_for_manual_judgment(
+            code, game_token, assignment, list(room["history"])
+        )
+        if manual_result is None:
+            return
+        score, explanation, judge, judge_name = manual_result
     else:
         score = 0
         explanation = "No drawing image was received before the submission deadline."
@@ -1137,6 +1293,7 @@ def run_sentence_drawing_round(code, game_token):
         "score": score,
         "band": score_band(score),
         "judge": judge,
+        "judge_name": judge_name,
         "explanation": explanation,
         "image_url": f"/room/{code}/results/{result_id}.png" if image_bytes else None,
         "image_bytes": image_bytes
@@ -1148,6 +1305,7 @@ def run_sentence_drawing_round(code, game_token):
         "score": score,
         "band": result["band"],
         "judge": judge,
+        "judge_name": judge_name,
         "players": players
     }, to=code)
     socketio.emit("round_ended", {
@@ -1193,7 +1351,10 @@ def game_join(data):
         "cycle": room["cycle"],
         "total_cycles": room["settings"]["rounds"],
         "submitted_count": len(room["prompts"]),
-        "required_count": len(room["cycle_participants"])
+        "required_count": len(room["cycle_participants"]),
+        "manual_judge": room["players"].get(
+            room.get("manual_judge_id"), {}
+        ).get("username")
     })
     if room["finished"]:
         rankings = sorted(get_players(code), key=lambda p: p["score"], reverse=True)
@@ -1217,6 +1378,16 @@ def game_join(data):
             "required_count": len(room["cycle_participants"]),
             "already_submitted": player_id in room["prompts"]
         })
+    elif room["settings"]["mode"] == "sentence" and room["phase"] == "manual_judging":
+        emit("manual_judging_started", {
+            "artist": room.get("current_assignment", {}).get("artist", "Artist"),
+            "judge": room["players"].get(room.get("manual_judge_id"), {}).get("username", "Judge"),
+            "time": room["time_left"]
+        })
+        if room.get("manual_judge_id") == player_id:
+            payload = manual_judge_request(room)
+            if payload:
+                emit("manual_judge_request", payload)
     elif (
         room["settings"]["mode"] == "sentence"
         and room["phase"] in ("drawing", "drawing_review")
@@ -1262,6 +1433,8 @@ def replay_game():
     room["assignments"] = {}
     room["current_assignment"] = None
     room["drawing_submissions"] = {}
+    room["manual_judge_id"] = None
+    room["manual_judgment"] = None
     room["results"] = []
     room["phase"] = "lobby"
     room["game_token"] = secrets.token_hex(12)

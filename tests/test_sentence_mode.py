@@ -83,6 +83,12 @@ class SentenceModeTests(unittest.TestCase):
         self.assertIn(b"Cheer on the artist or guess in Classic Mode", game_response.data)
         self.assertEqual(lobby_response.status_code, 200)
         self.assertIn(b"Everyone writes; draw someone else's prompt", lobby_response.data)
+        self.assertIn(b'data-avatars="', lobby_response.data)
+        self.assertIn(b"pixel-01", lobby_response.data)
+        self.assertIn(b"pixel-40", lobby_response.data)
+        self.assertIn(b"cat3d-04", lobby_response.data)
+        self.assertIn(b'id="manualJudgeForm"', game_response.data)
+        self.assertIn(b'id="manualJudgeImage"', game_response.data)
         self.assertEqual(script_response.status_code, 200)
         script_response.close()
 
@@ -322,6 +328,7 @@ class SentenceModeTests(unittest.TestCase):
         with (
             mock.patch.object(server.socketio, "emit"),
             mock.patch.object(server.socketio, "sleep", return_value=None),
+            mock.patch.dict(os.environ, {"OPENAI_API_KEY": "test-key"}),
             mock.patch.object(
                 server, "judge_drawing",
                 return_value=(1000, "A perfect match.", "AI")
@@ -340,6 +347,91 @@ class SentenceModeTests(unittest.TestCase):
         image_response = server.app.test_client().get(result["image_url"])
         self.assertEqual(image_response.status_code, 200)
         self.assertEqual(image_response.data, ONE_PIXEL_PNG)
+
+    def test_manual_judging_scores_on_server_and_excludes_artist(self):
+        host, guest = self.create_players()
+        room = server.rooms[self.code]
+        assignment = {
+            "id": "manual-assignment",
+            "author_id": "player-0",
+            "sentence": "A fox rides a bicycle",
+            "author": "Artist 0",
+            "author_avatar": server.AVATARS[0],
+            "artist_id": "player-1",
+            "artist": "Artist 1",
+            "artist_avatar": server.AVATARS[1]
+        }
+        room.update({
+            "started": True,
+            "finished": False,
+            "phase": "manual_judging",
+            "drawer": "player-1",
+            "current_assignment": assignment,
+            "manual_judge_id": "player-0",
+            "manual_judgment": None,
+            "settings": {
+                **room["settings"],
+                "mode": "sentence",
+                "drawing_time": 20
+            },
+            "drawing_submissions": {"manual-assignment": ONE_PIXEL_PNG},
+            "results": []
+        })
+
+        guest.emit("submit_manual_score", {
+            "assignment_id": assignment["id"],
+            "score": 1000,
+            "explanation": "Unauthorized artist score"
+        })
+        self.assertTrue(any(
+            "not allowed" in item["message"]
+            for item in event_payloads(guest, "room_error")
+        ))
+        self.assertIsNone(room["manual_judgment"])
+        host.emit("submit_manual_score", {
+            "assignment_id": assignment["id"],
+            "score": 1001,
+            "explanation": "Out of range"
+        })
+        self.assertTrue(any(
+            "0 to 1,000" in item["message"]
+            for item in event_payloads(host, "room_error")
+        ))
+        self.assertIsNone(room["manual_judgment"])
+
+        def capture_emit(event, data, to=None, **_kwargs):
+            if event == "manual_judge_request":
+                self.assertEqual(to, room["player_sids"]["player-0"])
+                self.assertIn("image", data)
+                host.emit("submit_manual_score", {
+                    "assignment_id": assignment["id"],
+                    "score": 750,
+                    "explanation": "The fox and bicycle are recognizable."
+                })
+
+        with (
+            mock.patch.object(server.socketio, "emit", side_effect=capture_emit),
+            mock.patch.object(server.socketio, "sleep", return_value=None),
+            mock.patch.dict(os.environ, {}, clear=True)
+        ):
+            server.run_sentence_drawing_round(self.code, room["game_token"])
+
+        result = room["results"][0]
+        self.assertEqual(result["score"], 750)
+        self.assertEqual(result["judge"], "manual")
+        self.assertEqual(result["judge_name"], "Artist 0")
+        self.assertEqual(room["players"]["player-1"]["score"], 750)
+        self.assertEqual(room["players"]["player-0"]["score"], 0)
+        self.assertEqual(room["players"]["player-1"]["streak"], 1)
+
+    def test_host_drawing_uses_a_non_artist_manual_judge(self):
+        self.create_players()
+        room = server.rooms[self.code]
+        assignment = {
+            "artist_id": "player-0",
+            "author_id": "player-1"
+        }
+        self.assertEqual(server.choose_manual_judge(room, assignment), "player-1")
 
     def test_drawing_submission_is_png_validated_and_single_use(self):
         host, _guest = self.create_players()
