@@ -1,0 +1,38 @@
+:root {
+    --purple: #7959ed;
+    --purple-dark: #6545d7;
+    --ink: #24233b;
+    --muted: #85849a;
+    --lavender: #f2efff;
+    --border: #eeedf4;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    background: #fff;
+    color: var(--ink);
+    font-family: 'Nunito', sans-serif;
+    overflow-x: hidden;
+}
+
+button, a {
+    font: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+a {
+    text-decoration: none;
+    color: inherit;
+}

@@ -1,0 +1,162 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <title>DrawBattle | Arena</title>
+
+   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Caveat+Brush&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/game.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/responsive.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+</head>
+
+<body class="arena-body">
+
+    <header class="arena-nav">
+        <a href="/" class="logo">
+            <span class="logo-icon">✳</span>
+            drawbattle<span class="logo-dot">.</span>
+        </a>
+
+        <div class="arena-room">
+            ROOM <strong>{{ room_code }}</strong>
+        </div>
+
+        <a href="/" class="arena-leave">Leave game ↗</a>
+    </header>
+
+    <main class="arena">
+
+        <section class="arena-main">
+
+            <div class="arena-top">
+                <div>
+                    <span class="eyebrow">DRAWING ARENA</span>
+                    <h2>Make them guess!</h2>
+                </div>
+
+                <div class="round-timer">
+                    <span>◷</span> <strong>DRAW TIME</strong>
+                </div>
+            </div>
+
+            <div class="timer-bar" aria-hidden="true"><i id="timerFill"></i></div>
+
+            <div class="word-panel" id="wordPanel">
+                <span id="roleText">WAITING FOR WORD</span>
+                <strong id="wordDisplay">?????</strong>
+            </div>
+
+            <div class="canvas-card">
+
+                <div class="canvas-toolbar">
+
+                    <div class="tool-group" role="toolbar" aria-label="Drawing tools">
+                        <button class="tool active" id="brush" data-tool="brush" title="Brush (B)">✏️</button>
+                        <button class="tool" id="eraser" data-tool="eraser" title="Eraser (E)">🧽</button>
+                        <button class="tool" data-tool="line" title="Straight line (L)">╱</button>
+                        <button class="tool" data-tool="rect" title="Rectangle (R)">▭</button>
+                        <button class="tool" data-tool="circle" title="Circle (O)">◯</button>
+                        <span class="tool-sep"></span>
+                        <button class="tool" id="undoBtn" title="Undo (Ctrl+Z)">↶</button>
+                        <button class="tool" id="clearCanvas" title="Clear canvas">🗑️</button>
+                    </div>
+
+                    <div class="color-group" id="palette"></div>
+
+                    <label class="size-control" title="Brush size">
+                        <span id="sizeDot"></span>
+                        <input type="range" id="brushSize" min="2" max="30" value="6" aria-label="Brush size">
+                    </label>
+
+                </div>
+
+                <div class="canvas-wrapper">
+                    <canvas id="drawingCanvas"></canvas>
+                    <canvas id="previewCanvas"></canvas>
+                </div>
+
+                <div class="canvas-footer">
+                    <span id="drawingStatus">Connecting...</span>
+                    <span>DRAWBATTLE CANVAS</span>
+                </div>
+
+            </div>
+
+            <div class="arena-tip">
+                💡 <span id="tipText">Make your drawing clear enough for your friends to guess!</span>
+            </div>
+
+        </section>
+
+        <aside class="arena-sidebar">
+
+            <div class="sidebar-card board-card">
+                <div class="sidebar-heading">
+                    <h3>🏆 Leaderboard</h3>
+                    <span id="arenaPlayerCount">0</span>
+                </div>
+                <ol id="arenaPlayers" class="board"></ol>
+            </div>
+
+            <div class="sidebar-card chat-card">
+                <div class="sidebar-heading">
+                    <h3>Chat &amp; guesses</h3>
+                    <span class="chat-live">● LIVE</span>
+                </div>
+
+                <div class="chat-wrap">
+                    <div id="chatMessages" class="chat-messages" aria-live="polite">
+                        <div class="system-message">Welcome to DrawBattle! Type your guesses below.</div>
+                    </div>
+                    <button type="button" id="jumpLatest" class="jump-latest" hidden>↓ New messages</button>
+                </div>
+
+                <div class="reactions" id="reactions">
+                    <button data-e="🔥" title="Fire">🔥</button><button data-e="😂" title="Haha">😂</button><button data-e="👏" title="Clap">👏</button><button data-e="😮" title="Wow">😮</button><button data-e="🎨" title="Nice art">🎨</button>
+                </div>
+
+                <form id="chatForm" class="chat-form">
+                    <input type="text" id="chatInput" placeholder="Type your guess…" maxlength="150" autocomplete="off">
+                    <span class="char-count" id="charCount">150</span>
+                    <button type="submit" aria-label="Send">➤</button>
+                </form>
+            </div>
+
+        </aside>
+
+<div class="game-over-overlay" id="gameOverOverlay" hidden>
+    <div class="game-over-card">
+        <span class="game-over-icon">🏆</span>
+
+        <span class="eyebrow">MATCH COMPLETED</span>
+        <h1>Game Over!</h1>
+        <p class="game-over-subtitle">Here are the final standings.</p>
+
+        <div id="podium" class="podium"></div>
+        <div id="finalRankings" class="final-rankings"></div>
+
+        <button id="playAgainButton" class="play-again-button" hidden>
+            Play Again ↻
+        </button>
+
+        <p id="replayMessage" class="replay-message"></p>
+
+        <a href="/" class="game-home-link">Back to home</a>
+    </div>
+</div>
+
+    <p class="credit">Made with <b class="heart">♥</b> by Chirayu</p>
+    </main>
+
+    <script src="{{ url_for('static', filename='js/fun.js') }}"></script>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+
+</body>
+</html>

@@ -1,0 +1,17 @@
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#111111"></rect>
+
+  <!-- Crown -->
+  <path d="M19 23L15 13L25 19L32 9L39 19L49 13L45 23Z" fill="white"></path>
+  <path d="M19 25H45V28H19Z" fill="white"></path>
+
+  <!-- Pencil -->
+  <g transform="rotate(-42 32 40)">
+    <rect x="26" y="28" width="12" height="27" rx="2" fill="white"></rect>
+    <path d="M26 55L32 63L38 55Z" fill="white"></path>
+    <path d="M29 58L32 63L35 58Z" fill="#111111"></path>
+    <rect x="26" y="28" width="12" height="6" rx="2" fill="white"></rect>
+    <path d="M26 36H38" stroke="#111111" stroke-width="2"></path>
+  </g>
+</svg>

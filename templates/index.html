@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <title>DrawBattle — Let the games begin.</title>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Caveat+Brush&display=swap" rel="stylesheet">
+
+    <!-- Stylesheets -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/responsive.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+</head>
+<body class="home-body">
+
+    <nav class="navbar">
+        <a href="/" class="logo">
+            <span class="logo-icon">✳</span>
+            drawbattle<span class="logo-dot">.</span>
+        </a>
+
+        <div class="nav-links">
+            <a href="#how">How to play</a>
+            <a href="#features">Features</a>
+        </div>
+
+        <div class="nav-actions">
+            <button class="nav-login">Log in</button>
+            <button class="nav-signup" id="navPlay">Play for free ↗</button>
+        </div>
+    </nav>
+
+    <main>
+
+        <!-- HERO -->
+
+        <section class="hero">
+
+            <div class="hero-content">
+
+                <div class="announcement">
+                    <span class="live-dot"></span>
+                    YOUR NEXT FAVOURITE PARTY GAME
+                    <span>✦</span>
+                </div>
+
+                <h1>
+                    Bad drawings.<br>
+                    <span>Great stories.</span>
+                </h1>
+
+                <p class="hero-description">
+                    Grab your friends, pick up a virtual brush
+                    and see who can guess the most ridiculous
+                    drawings. The fun starts here.
+                </p>
+
+               
+                <div class="hero-buttons">
+                    <button class="btn-primary" id="createRoom">Create a room <span>↗</span></button>
+                    <button class="btn-secondary" id="joinRoom">Join a room <span>→</span></button>
+                </div>
+
+                <div class="hero-trust">
+                    <div class="avatar-stack">
+                        <span>😎</span>
+                        <span>🥳</span>
+                        <span>🤓</span>
+                        <span>👻</span>
+                    </div>
+
+                    <div>
+                        <strong>Better with friends.</strong>
+                        <p>Free to play. No downloads.</p>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- GAME PREVIEW -->
+
+            <div class="hero-visual">
+
+                <div class="floating-note note-one">
+                    🎨 Let's go!
+                </div>
+
+                <div class="floating-note note-two">
+                    😂 LOL
+                </div>
+
+                <div class="game-window">
+
+                    <div class="game-topbar">
+                        <div class="window-dots">
+                            <i></i><i></i><i></i>
+                        </div>
+
+                        <span>DRAWBATTLE ROOM</span>
+
+                        <div class="room-live">
+                            <span></span> LIVE
+                        </div>
+                    </div>
+
+                    <div class="game-content">
+
+                        <div class="game-header">
+                            <div>
+                                <small>ROUND 02 / 05</small>
+                                <h3>Who's the artist?</h3>
+                            </div>
+
+                            <div class="timer">
+                                <span>◷</span> 00:42
+                            </div>
+                        </div>
+
+                        <div class="drawing-area">
+
+                            <div class="drawing-label">
+                                ✏️ CURRENTLY DRAWING
+                            </div>
+
+                            <svg viewBox="0 0 340 220" class="artwork">
+                                <path d="M65 140 Q80 80 130 100 Q160 40 205 95 Q270 75 280 145 Q260 185 170 175 Q80 190 65 140Z"
+                                    fill="#FCE7A9"/>
+
+                                <circle cx="165" cy="95" r="45"
+                                    fill="#FFB4A2"/>
+
+                                <path d="M132 75 Q165 25 205 75"
+                                    fill="none" stroke="#594A43"
+                                    stroke-width="9" stroke-linecap="round"/>
+
+                                <circle cx="151" cy="93" r="5" fill="#28243A"/>
+                                <circle cx="181" cy="93" r="5" fill="#28243A"/>
+
+                                <path d="M151 112 Q165 130 181 112"
+                                    fill="none" stroke="#28243A"
+                                    stroke-width="4" stroke-linecap="round"/>
+
+                                <path d="M165 140 L165 178"
+                                    stroke="#7865EF" stroke-width="12"
+                                    stroke-linecap="round"/>
+
+                                <path d="M165 155 L125 175 M165 155 L205 175"
+                                    stroke="#7865EF" stroke-width="10"
+                                    stroke-linecap="round"/>
+
+                                <path d="M165 178 L140 205 M165 178 L190 205"
+                                    stroke="#7865EF" stroke-width="10"
+                                    stroke-linecap="round"/>
+
+                                <path d="M65 55 L75 40 L85 55 L100 60 L85 70 L75 85 L65 70 L50 60Z"
+                                    fill="#FFD66E"/>
+
+                                <path d="M260 45 L267 32 L274 45 L287 52 L274 59 L267 72 L260 59 L247 52Z"
+                                    fill="#8BD9C1"/>
+                            </svg>
+
+                            <div class="drawing-hint">
+                                What could this be? 👀
+                            </div>
+
+                        </div>
+
+                        <div class="game-bottom">
+
+                            <div class="players">
+                                <div class="player">
+                                    <span class="player-avatar purple">😎</span>
+                                    <span>Alex</span>
+                                    <strong>240</strong>
+                                </div>
+
+                                <div class="player">
+                                    <span class="player-avatar yellow">🥳</span>
+                                    <span>Sam</span>
+                                    <strong>180</strong>
+                                </div>
+
+                                <div class="player">
+                                    <span class="player-avatar blue">🤓</span>
+                                    <span>Jamie</span>
+                                    <strong>120</strong>
+                                </div>
+                            </div>
+
+                            <div class="chat-preview">
+                                <div class="chat-message">
+                                    <strong>Sam:</strong> Is it a person?
+                                </div>
+
+                                <div class="chat-message correct">
+                                    <strong>Alex:</strong> I GOT IT! 🎉
+                                </div>
+                            </div>
+
+                        </div>
+
+                    </div>
+                </div>
+
+                <div class="floating-score">
+                    <span>🏆</span>
+                    <div>
+                        <strong>+120 points!</strong>
+                        <small>Nice guessing!</small>
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- HOW TO PLAY -->
+
+        <section class="how-section" id="how">
+
+            <div class="section-heading">
+                <span class="eyebrow">SIMPLE. CHAOTIC. FUN.</span>
+                <h2>Three steps to <span>total chaos.</span></h2>
+                <p>Getting started is easier than drawing a stickman.</p>
+            </div>
+
+            <div class="steps">
+
+                <article class="step-card">
+                    <div class="step-number">01</div>
+                    <div class="step-emoji">👯</div>
+                    <h3>Bring your people</h3>
+                    <p>Create a room, share the code and get your friends together.</p>
+                </article>
+
+                <article class="step-card featured">
+                    <div class="step-number">02</div>
+                    <div class="step-emoji">🖍️</div>
+                    <h3>Draw something crazy</h3>
+                    <p>Get a secret word and try to draw it before time runs out.</p>
+                </article>
+
+                <article class="step-card">
+                    <div class="step-number">03</div>
+                    <div class="step-emoji">🏆</div>
+                    <h3>Guess and dominate</h3>
+                    <p>Guess correctly, earn points and claim the top spot.</p>
+                </article>
+
+            </div>
+
+        </section>
+
+        <!-- FEATURES -->
+
+        <section class="features-section" id="features">
+
+            <div class="section-heading">
+                <span class="eyebrow">MORE THAN JUST DRAWING</span>
+                <h2>Everything you need for a <span>fun night.</span></h2>
+            </div>
+
+            <div class="feature-grid">
+
+                <article class="feature-card">
+                    <span>⚡</span>
+                    <h3>Real-time action</h3>
+                    <p>Watch drawings appear live as your friends create them.</p>
+                </article>
+
+                <article class="feature-card">
+                    <span>💬</span>
+                    <h3>Live chat</h3>
+                    <p>Share your guesses and enjoy the chaos together.</p>
+                </article>
+
+                <article class="feature-card">
+                    <span>🏅</span>
+                    <h3>Friendly competition</h3>
+                    <p>Collect points, climb the leaderboard and win.</p>
+                </article>
+
+                <article class="feature-card">
+                    <span>🎨</span>
+                    <h3>Your canvas</h3>
+                    <p>Colours, brushes and everything you need to draw.</p>
+                </article>
+
+            </div>
+
+        </section>
+
+    </main>
+
+    <footer>
+        <a href="/" class="logo">
+            <span class="logo-icon">✳</span>
+            drawbattle<span class="logo-dot">.</span>
+        </a>
+
+        <p>Made for friends, laughter and terrible drawings.</p>
+
+        <span>© 2026 DrawBattle. Made with <b class="heart">♥</b> by <b>Chirayu</b></span>
+    </footer>
+    
+
+<dialog id="nameDialog" class="name-dialog">
+    <form method="dialog" id="nameForm">
+        <h2 id="dialogTitle">Pick your artist name</h2>
+        <p id="dialogHint">Everyone in the room will see this.</p>
+        <label>Artist name
+            <input id="nameInput" maxlength="16" autocomplete="off" placeholder="e.g. Picasso Potato" required>
+        </label>
+        <label id="codeLabel" hidden>Room code
+            <input id="codeInput" maxlength="6" autocomplete="off" placeholder="ABC123">
+        </label>
+        <p class="dialog-error" id="dialogError" role="alert"></p>
+        <div class="dialog-actions">
+            <button type="button" class="btn-secondary" id="dialogCancel">Cancel</button>
+            <button type="submit" class="btn-primary" id="dialogGo">Let's go</button>
+        </div>
+    </form>
+</dialog>
+<script src="{{ url_for('static', filename='js/fun.js') }}"></script>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

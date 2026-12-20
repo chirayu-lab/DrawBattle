@@ -1,0 +1,125 @@
+const socket = io();
+
+const lobby = document.getElementById("lobby");
+const roomCode = lobby.dataset.roomCode;
+
+const playerList = document.getElementById("playerList");
+const playerCount = document.getElementById("playerCount");
+const roomMessage = document.getElementById("roomMessage");
+const startButton = document.getElementById("startGame");
+const picker = document.getElementById("avatarPicker");
+const myLabel = document.getElementById("myAvatarLabel");
+
+const username = sessionStorage.getItem("username");
+let playerId = sessionStorage.getItem("playerId");
+let myAvatar = sessionStorage.getItem("avatar") || "";
+let allAvatars = [];
+let lastPlayers = [];
+
+if (!playerId) {
+    playerId = crypto.randomUUID();
+    sessionStorage.setItem("playerId", playerId);
+}
+if (!username) window.location.href = "/";
+
+socket.on("connect", () => {
+    socket.emit("join_room", { code: roomCode, username, player_id: playerId, avatar: myAvatar });
+});
+
+socket.on("joined_room", (data) => {
+    startButton.hidden = !data.is_host;
+    roomMessage.textContent = `Welcome, ${data.username}! Pick an icon and wait for friends.`;
+    myAvatar = data.avatar;
+    allAvatars = data.avatars;
+    sessionStorage.setItem("avatar", myAvatar);
+    renderPicker();
+});
+
+socket.on("avatar_set", (data) => {
+    myAvatar = data.avatar;
+    sessionStorage.setItem("avatar", myAvatar);
+    renderPicker();
+});
+
+function renderPicker() {
+    myLabel.textContent = myAvatar ? `You: ${myAvatar}` : "Tap one";
+    picker.innerHTML = "";
+
+    const takenBy = {};
+    lastPlayers.forEach(p => { takenBy[p.avatar] = p.username; });
+
+    allAvatars.forEach((icon) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "avatar-option";
+        btn.textContent = icon;
+        btn.setAttribute("role", "option");
+
+        const owner = takenBy[icon];
+        const mine = icon === myAvatar;
+        btn.classList.toggle("selected", mine);
+        btn.setAttribute("aria-selected", mine);
+        btn.disabled = !!owner && !mine;
+        btn.title = mine ? "Your icon" : owner ? `Taken by ${owner}` : "Choose this icon";
+
+        btn.addEventListener("click", () => socket.emit("set_avatar", { avatar: icon }));
+        picker.appendChild(btn);
+    });
+}
+
+socket.on("room_update", (data) => {
+    lastPlayers = data.players;
+    playerCount.textContent = `${data.count} / 8`;
+    playerList.innerHTML = "";
+
+    data.players.forEach((player) => {
+        const card = document.createElement("div");
+        card.className = "lobby-player" + (player.username === username ? " me" : "");
+
+        const avatar = document.createElement("span");
+        avatar.className = "player-icon";
+        avatar.textContent = player.avatar;
+
+        const name = document.createElement("span");
+        name.textContent = player.username;
+
+        card.append(avatar, name);
+
+        if (player.is_host) {
+            const host = document.createElement("small");
+            host.className = "host-tag";
+            host.textContent = "👑 HOST";
+            card.appendChild(host);
+        }
+        playerList.appendChild(card);
+    });
+
+    startButton.disabled = data.count < 2;
+    renderPicker();
+});
+
+startButton.addEventListener("click", () => {
+    startButton.disabled = true;
+    startButton.textContent = "Starting...";
+    socket.emit("start_game");
+});
+
+socket.on("game_started", () => { window.location.href = `/game/${roomCode}`; });
+
+socket.on("room_error", (data) => {
+    fx.toast(data.message);
+    startButton.disabled = false;
+    startButton.textContent = "Start Game →";
+});
+
+document.getElementById("copyCode").addEventListener("click", async () => {
+    const button = document.getElementById("copyCode");
+    try {
+        await navigator.clipboard.writeText(roomCode);
+        button.textContent = "COPIED!";
+        fx.toast("Code copied. Send it to your friends!");
+        setTimeout(() => { button.textContent = "COPY"; }, 1500);
+    } catch {
+        fx.toast("Room code: " + roomCode);
+    }
+});

@@ -1,0 +1,90 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <title>Game Lobby | DrawBattle</title>
+
+    <!-- Google Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Caveat+Brush&display=swap" rel="stylesheet">
+
+<!-- Stylesheets -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/lobby.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/responsive.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+</head>
+
+<body class="lobby-body">
+
+    <main class="lobby-container">
+
+        <a href="/" class="logo">
+            <span class="logo-icon">✳</span>
+            drawbattle<span class="logo-dot">.</span>
+        </a>
+
+        <section class="lobby-card" id="lobby"
+                 data-room-code="{{ room_code }}">
+
+            <div class="lobby-badge">
+                <span></span> WAITING ROOM
+            </div>
+
+            <h1>Bring your <span>people.</span></h1>
+
+            <p class="lobby-description">
+                Share your room code and get everyone together.
+            </p>
+
+            <div class="room-code-box">
+                <small>YOUR ROOM CODE</small>
+
+                <div class="room-code">
+                    <strong id="roomCode">{{ room_code }}</strong>
+                    <button id="copyCode">COPY</button>
+                </div>
+            </div>
+
+            <div class="player-heading">
+                <h3>Pick your icon</h3>
+                <span id="myAvatarLabel">Tap one</span>
+            </div>
+            <div id="avatarPicker" class="avatar-picker" role="listbox" aria-label="Choose your icon"></div>
+
+            <div class="player-heading">
+                <h3>Players</h3>
+                <span id="playerCount">0 / 8</span>
+            </div>
+
+            <div id="playerList" class="player-list">
+                <p class="waiting-message">Connecting to room...</p>
+            </div>
+
+            <div id="roomMessage" class="room-message">
+                Waiting for players to join...
+            </div>
+
+            <button id="startGame" class="start-game" hidden>
+                Start Game →
+            </button>
+
+            <a href="/" class="leave-button">← Leave room</a>
+
+        </section>
+
+    <p class="credit">Made with <b class="heart">♥</b> by Chirayu</p>
+
+    </main>
+
+    <script src="{{ url_for('static', filename='js/fun.js') }}"></script>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+    <script src="{{ url_for('static', filename='js/room.js') }}"></script>
+
+</body>
+</html>
