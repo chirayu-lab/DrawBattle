@@ -27,7 +27,7 @@
             ROOM <strong>{{ room_code }}</strong>
         </div>
 
-        <a href="/" class="arena-leave">Leave game ↗</a>
+        <a href="/" class="arena-leave" id="leaveGame">Leave game ↗</a>
     </header>
 
     <main class="arena">
@@ -51,6 +51,20 @@
                 <span id="roleText">WAITING FOR WORD</span>
                 <strong id="wordDisplay">?????</strong>
             </div>
+
+            <div class="prompt-overlay" id="promptOverlay" hidden>
+                <div class="prompt-card">
+                    <span class="eyebrow">YOUR SECRET PROMPT</span>
+                    <h2>What should everyone guess?</h2>
+                    <form id="promptForm">
+                        <textarea id="promptInput" maxlength="100" placeholder="A penguin flying an airplane" required></textarea>
+                        <div class="prompt-meta"><span id="promptCount">0 / 100</span></div>
+                        <button type="submit" class="play-again-button">Start drawing</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="word-options" id="wordOptions" hidden></div>
 
             <div class="canvas-card">
 
@@ -147,7 +161,7 @@
 
         <p id="replayMessage" class="replay-message"></p>
 
-        <a href="/" class="game-home-link">Back to home</a>
+        <button type="button" id="leaveRoomButton" class="game-home-link">Leave room</button>
     </div>
 </div>
 

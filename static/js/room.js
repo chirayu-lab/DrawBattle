@@ -35,6 +35,37 @@ socket.on("joined_room", (data) => {
     renderPicker();
 });
 
+const hostControls = document.getElementById("hostControls");
+let selectedMode = "classic";
+
+function collectSettings() {
+    return {
+        mode: selectedMode,
+        rounds: Number(document.getElementById("roundsSetting").value),
+        drawing_time: Number(document.getElementById("drawingSetting").value),
+        prompt_time: Number(document.getElementById("promptSetting").value),
+        max_players: Number(document.getElementById("maxPlayersSetting").value),
+        difficulty: document.getElementById("difficultySetting").value,
+        allow_join: document.getElementById("allowJoinSetting").checked
+    };
+}
+
+document.querySelectorAll(".mode-card").forEach((button) => {
+    button.addEventListener("click", () => {
+        selectedMode = button.dataset.mode;
+        document.querySelectorAll(".mode-card").forEach((card) => {
+            card.classList.toggle("active", card.dataset.mode === selectedMode);
+        });
+        socket.emit("update_settings", collectSettings());
+    });
+});
+
+["roundsSetting", "drawingSetting", "promptSetting", "maxPlayersSetting",
+ "difficultySetting", "allowJoinSetting"].forEach((id) => {
+    const element = document.getElementById(id);
+    element.addEventListener("change", () => socket.emit("update_settings", collectSettings()));
+});
+
 socket.on("avatar_set", (data) => {
     myAvatar = data.avatar;
     sessionStorage.setItem("avatar", myAvatar);
@@ -69,7 +100,7 @@ function renderPicker() {
 
 socket.on("room_update", (data) => {
     lastPlayers = data.players;
-    playerCount.textContent = `${data.count} / 8`;
+    playerCount.textContent = `${data.count} / ${data.max_players || 8}`;
     playerList.innerHTML = "";
 
     data.players.forEach((player) => {
@@ -95,13 +126,26 @@ socket.on("room_update", (data) => {
     });
 
     startButton.disabled = data.count < 2;
+    hostControls.hidden = !data.is_host;
+    if (data.settings) {
+        selectedMode = data.settings.mode;
+        document.querySelectorAll(".mode-card").forEach((card) => {
+            card.classList.toggle("active", card.dataset.mode === selectedMode);
+        });
+        document.getElementById("roundsSetting").value = data.settings.rounds;
+        document.getElementById("drawingSetting").value = data.settings.drawing_time;
+        document.getElementById("promptSetting").value = data.settings.prompt_time;
+        document.getElementById("maxPlayersSetting").value = data.settings.max_players;
+        document.getElementById("difficultySetting").value = data.settings.difficulty;
+        document.getElementById("allowJoinSetting").checked = data.settings.allow_join;
+    }
     renderPicker();
 });
 
 startButton.addEventListener("click", () => {
     startButton.disabled = true;
     startButton.textContent = "Starting...";
-    socket.emit("start_game");
+    socket.emit("start_game", collectSettings());
 });
 
 socket.on("game_started", () => { window.location.href = `/game/${roomCode}`; });
@@ -122,4 +166,9 @@ document.getElementById("copyCode").addEventListener("click", async () => {
     } catch {
         fx.toast("Room code: " + roomCode);
     }
+});
+
+document.getElementById("leaveLobby").addEventListener("click", () => {
+    socket.emit("leave_room");
+    window.location.href = "/";
 });

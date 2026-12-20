@@ -246,14 +246,83 @@ socket.on("round_started", (d) => {
     setRole(me);
     $("gameOverOverlay").hidden = true;
     roleText.textContent = me ? "YOU ARE DRAWING" : `${d.drawer} IS DRAWING`;
-    if (!me) wordDisplay.textContent = Array(d.word_length).fill("_").join(" ");
+    if (!me) wordDisplay.textContent = d.mode === "sentence" ? "SECRET SENTENCE" : "?????";
     $("tipText").textContent = TIPS[tipIndex++ % TIPS.length];
     sys(`Round ${d.round} of ${d.total_rounds}: ${me ? "your turn to draw!" : d.drawer + " is drawing"}`);
     renderBoard(players);
     if (me) fx.toast("🎨 Your turn! Check the word above.");
 });
 
+socket.on("word_options", (d) => {
+    const box = $("wordOptions");
+    if (d.choices && d.choices.length) {
+        box.hidden = false;
+        box.innerHTML = "<strong>Choose your word</strong>";
+        d.choices.forEach((word) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = word;
+            button.addEventListener("click", () => {
+                box.hidden = true;
+                socket.emit("select_word", { word });
+            });
+            box.appendChild(button);
+        });
+    }
+});
+
+socket.on("word_selected", (d) => {
+    $("wordOptions").hidden = true;
+    if (!isDrawer) wordDisplay.textContent = d.pattern;
+});
+
+socket.on("prompt_request", (d) => {
+    if (isDrawer) {
+        $("promptOverlay").hidden = false;
+        roleText.textContent = "WRITE YOUR PROMPT";
+        wordDisplay.textContent = "SECRET";
+    }
+});
+
+socket.on("prompt_submitted", (d) => {
+    $("promptOverlay").hidden = true;
+    sys(`${d.drawer} submitted a secret prompt.`);
+});
+
+socket.on("drawing_started", (d) => {
+    $("promptOverlay").hidden = true;
+    $("wordOptions").hidden = true;
+    roundTime = d.time;
+    setRole(d.drawer_is === playerId);
+    roleText.textContent = d.drawer_is === playerId
+        ? "YOU ARE DRAWING"
+        : `${d.drawer} IS DRAWING`;
+    if (d.drawer_is !== playerId) {
+        wordDisplay.textContent = d.mode === "sentence"
+            ? "GUESS THE SENTENCE"
+            : Array(d.word_length).fill("_").join(" ");
+    }
+});
+
+const promptInput = $("promptInput");
+promptInput.addEventListener("input", () => {
+    $("promptCount").textContent = `${promptInput.value.length} / 100`;
+});
+$("promptForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const sentence = promptInput.value.trim();
+    if (sentence.length < 3 || sentence.length > 100) {
+        fx.toast("Prompt must contain 3-100 characters.");
+        return;
+    }
+    socket.emit("submit_prompt", { sentence });
+});
+
 socket.on("your_word", (d) => { setRole(true); wordDisplay.textContent = d.word; });
+socket.on("your_prompt", (d) => {
+    setRole(true);
+    wordDisplay.textContent = d.sentence;
+});
 socket.on("hint", (d) => { if (!isDrawer) { wordDisplay.textContent = d.pattern; sys("💡 Hint revealed!"); } });
 
 socket.on("timer_update", (d) => {
@@ -354,13 +423,19 @@ $("playAgainButton").addEventListener("click", () => {
     socket.emit("replay_game");
 });
 socket.on("replay_started", () => {
-    $("gameOverOverlay").hidden = true;
-    chatMessages.innerHTML = "";
-    prevScores = {};
-    history = []; redrawAll();
-    sys("🔁 Rematch! New game starting…");
+    window.location.href = `/room/${roomCode}`;
 });
 socket.on("player_disconnected", (d) => sys(`👋 ${d.username} lost connection.`));
+
+$("leaveRoomButton").addEventListener("click", () => {
+    socket.emit("leave_room");
+    window.location.href = "/";
+});
+$("leaveGame").addEventListener("click", (event) => {
+    event.preventDefault();
+    socket.emit("leave_room");
+    window.location.href = "/";
+});
 
 // ---------- Leaderboard ----------
 function sys(text, kind = "") {
