@@ -22,6 +22,12 @@ ONE_PIXEL_PNG = (
     + png_chunk(b"IDAT", zlib.compress(b"\x00\xff\xff\xff\xff"))
     + png_chunk(b"IEND", b"")
 )
+SECOND_PIXEL_PNG = (
+    server.PNG_SIGNATURE
+    + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+    + png_chunk(b"IDAT", zlib.compress(b"\x00\x00\xff\x00\xff"))
+    + png_chunk(b"IEND", b"")
+)
 
 
 def event_payloads(client, event_name):
@@ -80,6 +86,12 @@ class SentenceModeTests(unittest.TestCase):
         self.assertEqual(game_response.status_code, 200)
         self.assertIn(b'id="phaseProgress"', game_response.data)
         self.assertIn(b'id="sentenceResults"', game_response.data)
+        for control in (
+            b'id="viewGameReplay"', b'id="replayPrevious"', b'id="replayNext"',
+            b'id="replayAll"', b'id="replayPause"', b'id="exitReplay"',
+            b'id="replaySummary"', b'id="replayProgress"'
+        ):
+            self.assertIn(control, game_response.data)
         self.assertIn(b"Cheer on the artist or guess in Classic Mode", game_response.data)
         self.assertEqual(lobby_response.status_code, 200)
         self.assertIn(b"Everyone writes; draw someone else's prompt", lobby_response.data)
@@ -90,6 +102,9 @@ class SentenceModeTests(unittest.TestCase):
         self.assertIn(b'id="manualJudgeForm"', game_response.data)
         self.assertIn(b'id="manualJudgeImage"', game_response.data)
         self.assertEqual(script_response.status_code, 200)
+        for control in (b"showReplayItem(replayIndex - 1)", b"showReplayItem(replayIndex + 1)",
+                        b"scheduleReplayAdvance()", b"renderReplaySummary()"):
+            self.assertIn(control, script_response.data)
         script_response.close()
 
     def test_server_assigns_a_derangement_for_two_three_and_eight_players(self):
@@ -348,6 +363,73 @@ class SentenceModeTests(unittest.TestCase):
         self.assertEqual(image_response.status_code, 200)
         self.assertEqual(image_response.data, ONE_PIXEL_PNG)
 
+    def test_completed_replay_data_is_shared_and_each_image_matches_its_prompt(self):
+        _host, guest = self.create_players()
+        room = server.rooms[self.code]
+        room.update({
+            "started": True,
+            "finished": False,
+            "game_token": "replay-token",
+            "settings": {**room["settings"], "mode": "sentence"},
+            "results": [
+                {
+                    "id": "result-first",
+                    "cycle": 1,
+                    "prompt": "A red fox on a bicycle",
+                    "author": "Artist 1",
+                    "artist": "Artist 0",
+                    "score": 810,
+                    "band": "Very accurate",
+                    "explanation": "The fox and bicycle are recognizable.",
+                    "image_url": f"/room/{self.code}/results/result-first.png",
+                    "image_bytes": ONE_PIXEL_PNG
+                },
+                {
+                    "id": "result-second",
+                    "cycle": 1,
+                    "prompt": "A green moon over a lake",
+                    "author": "Artist 0",
+                    "artist": "Artist 1",
+                    "score": 640,
+                    "band": "Good match",
+                    "explanation": "The moon and lake are both present.",
+                    "image_url": f"/room/{self.code}/results/result-second.png",
+                    "image_bytes": SECOND_PIXEL_PNG
+                }
+            ]
+        })
+
+        with mock.patch.object(server.socketio, "emit") as socket_emit:
+            server.finish_game(self.code, room["game_token"])
+        finished_event = next(
+            call for call in socket_emit.call_args_list
+            if call.args and call.args[0] == "game_over"
+        )
+        shared_results = finished_event.args[1]["results"]
+        self.assertEqual(
+            [result["prompt"] for result in shared_results],
+            ["A red fox on a bicycle", "A green moon over a lake"]
+        )
+        self.assertEqual(
+            [result["image_url"] for result in shared_results],
+            [
+                f"/room/{self.code}/results/result-first.png",
+                f"/room/{self.code}/results/result-second.png"
+            ]
+        )
+        self.assertTrue(all("image_bytes" not in result for result in shared_results))
+
+        test_client = server.app.test_client()
+        first_image = test_client.get(shared_results[0]["image_url"])
+        second_image = test_client.get(shared_results[1]["image_url"])
+        self.assertEqual(first_image.data, ONE_PIXEL_PNG)
+        self.assertEqual(second_image.data, SECOND_PIXEL_PNG)
+
+        guest.emit("game_join", {"code": self.code, "player_id": "player-1"})
+        rejoined_game_over = event_payloads(guest, "game_over")
+        self.assertEqual(len(rejoined_game_over), 1)
+        self.assertEqual(rejoined_game_over[0]["results"], shared_results)
+
     def test_manual_judging_scores_on_server_and_excludes_artist(self):
         host, guest = self.create_players()
         room = server.rooms[self.code]
@@ -570,6 +652,11 @@ class SentenceModeTests(unittest.TestCase):
         room["assignments"] = {"player-0": {"id": "old assignment"}}
         room["current_assignment"] = {"id": "old assignment"}
         room["results"] = [{"id": "old result"}]
+        room["drawing_submissions"] = {"old assignment": ONE_PIXEL_PNG}
+        room["manual_judge_id"] = "player-1"
+        room["manual_judgment"] = {"score": 700, "explanation": "old score"}
+        for player in room["players"].values():
+            player["score"] = 900
         host.emit("replay_game")
         self.assertFalse(room["finished"])
         self.assertEqual(room["phase"], "lobby")
@@ -578,6 +665,10 @@ class SentenceModeTests(unittest.TestCase):
         self.assertEqual(room["assignments"], {})
         self.assertIsNone(room["current_assignment"])
         self.assertEqual(room["results"], [])
+        self.assertEqual(room["drawing_submissions"], {})
+        self.assertIsNone(room["manual_judge_id"])
+        self.assertIsNone(room["manual_judgment"])
+        self.assertTrue(all(player["score"] == 0 for player in room["players"].values()))
 
 
 if __name__ == "__main__":

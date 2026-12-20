@@ -41,6 +41,9 @@ let history = [], roundTime = 60, currentDrawer = "", players = [];
 let guessed = new Set(), prevScores = {}, prevRanks = {}, tipIndex = 0;
 let currentMode = "classic", currentAssignmentId = null;
 let manualAssignmentId = null;
+let sentenceReplayResults = [], finalRankings = [];
+let replayIndex = 0, replayAdvanceTimer = null, replayRevealTimer = null;
+let replayPlaying = false, replayPaused = false, replayShowingSummary = false;
 
 // ---------- Canvas ----------
 function sizeCanvas(c, rect) {
@@ -604,6 +607,7 @@ socket.on("round_ended", (d) => {
 socket.on("game_over", (d) => {
     setRole(false);
     roleText.textContent = "GAME FINISHED";
+    finalRankings = Array.isArray(d.rankings) ? d.rankings : [];
     renderPodium(d.rankings);
     renderSentenceResults(d.results || []);
     const amHost = d.host_id === playerId;
@@ -630,6 +634,10 @@ $("playAgainButton").addEventListener("click", () => {
     socket.emit("replay_game");
 });
 socket.on("replay_started", () => {
+    stopReplayPlayback();
+    $("replayGalleryOverlay").hidden = true;
+    sentenceReplayResults = [];
+    finalRankings = [];
     window.location.href = `/room/${roomCode}`;
 });
 socket.on("player_disconnected", (d) => sys(`👋 ${d.username} lost connection.`));
@@ -889,13 +897,15 @@ function makeDrawingSnapshot() {
 function renderSentenceResults(results) {
     const section = $("sentenceResults");
     const container = $("sentenceResultCards");
+    sentenceReplayResults = Array.isArray(results) ? results : [];
+    $("viewGameReplay").hidden = !sentenceReplayResults.length;
     container.innerHTML = "";
-    section.hidden = !results.length;
+    section.hidden = !sentenceReplayResults.length;
     $("gameOverOverlay").querySelector(".game-over-card")
-        .classList.toggle("sentence-results-open", results.length > 0);
-    if (!results.length) return;
+        .classList.toggle("sentence-results-open", sentenceReplayResults.length > 0);
+    if (!sentenceReplayResults.length) return;
 
-    results.forEach((result) => {
+    sentenceReplayResults.forEach((result) => {
         const card = document.createElement("article");
         card.className = "sentence-result-card";
 
@@ -960,3 +970,230 @@ function renderSentenceResults(results) {
         container.appendChild(card);
     });
 }
+
+function stopReplayPlayback() {
+    clearTimeout(replayAdvanceTimer);
+    clearTimeout(replayRevealTimer);
+    replayAdvanceTimer = null;
+    replayRevealTimer = null;
+    replayPlaying = false;
+    replayPaused = false;
+    const pauseButton = $("replayPause");
+    if (pauseButton) {
+        pauseButton.disabled = true;
+        pauseButton.textContent = "Ⅱ Pause";
+    }
+}
+
+function renderReplaySummary() {
+    const leaderboard = $("replayLeaderboard");
+    const bestDrawings = $("replayBestDrawings");
+    leaderboard.replaceChildren();
+    bestDrawings.replaceChildren();
+
+    [...finalRankings]
+        .sort((a, b) => b.score - a.score)
+        .forEach((player, index) => {
+            const row = document.createElement("li");
+            row.className = "replay-ranking";
+            const rank = document.createElement("span");
+            rank.className = "replay-ranking-place";
+            rank.textContent = `#${index + 1}`;
+            const avatar = document.createElement("span");
+            avatar.className = "replay-ranking-avatar";
+            renderPlayerAvatar(avatar, player.avatar);
+            const name = document.createElement("strong");
+            name.textContent = player.username;
+            const score = document.createElement("b");
+            score.textContent = `${player.score} pts`;
+            row.append(rank, avatar, name, score);
+            leaderboard.appendChild(row);
+        });
+
+    const best = sentenceReplayResults
+        .filter((result) => result.image_url)
+        .slice()
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3);
+    if (!best.length) {
+        const empty = document.createElement("p");
+        empty.className = "replay-empty";
+        empty.textContent = "No submitted drawings are available to highlight.";
+        bestDrawings.appendChild(empty);
+        return;
+    }
+
+    best.forEach((result) => {
+        const card = document.createElement("article");
+        card.className = "replay-best-card";
+        const image = document.createElement("img");
+        image.src = result.image_url;
+        image.alt = `Best drawing for: ${result.prompt}`;
+        image.loading = "lazy";
+        image.addEventListener("error", () => {
+            image.replaceWith(Object.assign(document.createElement("span"), {
+                className: "replay-best-missing",
+                textContent: "Drawing unavailable"
+            }));
+        }, { once: true });
+        const prompt = document.createElement("p");
+        prompt.textContent = result.prompt || "Prompt unavailable";
+        const score = document.createElement("strong");
+        score.textContent = `${result.score} / 1,000`;
+        card.append(image, prompt, score);
+        bestDrawings.appendChild(card);
+    });
+}
+
+function showReplaySummary() {
+    stopReplayPlayback();
+    replayShowingSummary = true;
+    $("replayFrame").hidden = true;
+    $("replaySummary").hidden = false;
+    $("replayProgress").textContent = `Replay complete · ${sentenceReplayResults.length} drawings`;
+    $("replayProgressFill").style.width = "100%";
+    $("replayPrevious").textContent = "← Last drawing";
+    $("replayPrevious").disabled = sentenceReplayResults.length === 0;
+    $("replayNext").hidden = true;
+    renderReplaySummary();
+}
+
+function showReplayItem(index) {
+    if (index < 0 || index >= sentenceReplayResults.length) return;
+    clearTimeout(replayRevealTimer);
+    replayShowingSummary = false;
+    replayIndex = index;
+    const result = sentenceReplayResults[index];
+    $("replayFrame").hidden = false;
+    $("replaySummary").hidden = true;
+    $("replayNext").hidden = false;
+    $("replayPrevious").textContent = "← Previous";
+    $("replayPrevious").disabled = index === 0;
+    $("replayNext").disabled = false;
+    $("replayProgress").textContent = `${index + 1} / ${sentenceReplayResults.length}`;
+    $("replayProgressFill").style.width =
+        `${((index + 1) / sentenceReplayResults.length) * 100}%`;
+    $("replayPrompt").textContent = `“${result.prompt || "Prompt unavailable"}”`;
+    $("replayScore").textContent = `${Number(result.score) || 0} / 1,000`;
+    $("replayBand").textContent = result.band || "Score unavailable";
+    $("replayExplanation").textContent =
+        result.explanation || "No scoring explanation was saved.";
+
+    const people = $("replayPeople");
+    people.replaceChildren();
+    [
+        ["Prompt by", result.author, result.author_avatar],
+        ["Drawn by", result.artist, result.artist_avatar]
+    ].forEach(([label, name, avatar]) => {
+        const person = document.createElement("div");
+        person.className = "replay-person";
+        const icon = document.createElement("span");
+        icon.className = "replay-person-avatar";
+        renderPlayerAvatar(icon, avatar);
+        const identity = document.createElement("span");
+        const caption = document.createElement("small");
+        caption.textContent = label;
+        const playerName = document.createElement("strong");
+        playerName.textContent = name || "Player unavailable";
+        identity.append(caption, playerName);
+        person.append(icon, identity);
+        people.appendChild(person);
+    });
+
+    const drawing = $("replayDrawing");
+    drawing.replaceChildren();
+    const placeholder = document.createElement("p");
+    placeholder.className = "replay-drawing-placeholder";
+    placeholder.textContent = "Prompt revealed — drawing appears next…";
+    drawing.appendChild(placeholder);
+    replayRevealTimer = setTimeout(() => {
+        if (replayIndex !== index || replayShowingSummary) return;
+        if (!result.image_url) {
+            placeholder.textContent = "No drawing was submitted for this prompt.";
+            placeholder.classList.add("replay-drawing-missing");
+            return;
+        }
+        const image = document.createElement("img");
+        image.className = "replay-drawing-image";
+        image.alt = `Drawing for: ${result.prompt || "this prompt"}`;
+        image.addEventListener("load", () => {
+            requestAnimationFrame(() => image.classList.add("revealed"));
+        }, { once: true });
+        image.addEventListener("error", () => {
+            if (replayIndex !== index || replayShowingSummary) return;
+            drawing.replaceChildren();
+            const missing = document.createElement("p");
+            missing.className = "replay-drawing-placeholder replay-drawing-missing";
+            missing.textContent = "This drawing is no longer available.";
+            drawing.appendChild(missing);
+        }, { once: true });
+        image.src = result.image_url;
+        drawing.replaceChildren(image);
+        if (image.complete && image.naturalWidth) {
+            requestAnimationFrame(() => image.classList.add("revealed"));
+        }
+    }, 500);
+}
+
+function openReplayGallery() {
+    if (!sentenceReplayResults.length) return;
+    stopReplayPlayback();
+    replayShowingSummary = false;
+    $("replayGalleryOverlay").hidden = false;
+    showReplayItem(0);
+}
+
+function scheduleReplayAdvance() {
+    clearTimeout(replayAdvanceTimer);
+    replayAdvanceTimer = setTimeout(() => {
+        if (!replayPlaying) return;
+        if (replayIndex + 1 >= sentenceReplayResults.length) {
+            showReplaySummary();
+            return;
+        }
+        showReplayItem(replayIndex + 1);
+        scheduleReplayAdvance();
+    }, 3200);
+}
+
+$("viewGameReplay").addEventListener("click", openReplayGallery);
+$("exitReplay").addEventListener("click", () => {
+    stopReplayPlayback();
+    $("replayGalleryOverlay").hidden = true;
+    $("viewGameReplay").focus();
+});
+$("replayPrevious").addEventListener("click", () => {
+    stopReplayPlayback();
+    if (replayShowingSummary) {
+        showReplayItem(sentenceReplayResults.length - 1);
+    } else {
+        showReplayItem(replayIndex - 1);
+    }
+});
+$("replayNext").addEventListener("click", () => {
+    stopReplayPlayback();
+    if (replayIndex + 1 >= sentenceReplayResults.length) showReplaySummary();
+    else showReplayItem(replayIndex + 1);
+});
+$("replayAll").addEventListener("click", () => {
+    if (!sentenceReplayResults.length) return;
+    stopReplayPlayback();
+    replayPlaying = true;
+    $("replayPause").disabled = false;
+    $("replayPause").textContent = "Ⅱ Pause";
+    showReplayItem(0);
+    scheduleReplayAdvance();
+});
+$("replayPause").addEventListener("click", () => {
+    if (replayPlaying) {
+        replayPlaying = false;
+        replayPaused = true;
+        clearTimeout(replayAdvanceTimer);
+        $("replayPause").textContent = "▶ Resume";
+    } else if (replayPaused) {
+        replayPaused = false;
+        replayPlaying = true;
+        $("replayPause").textContent = "Ⅱ Pause";
+        scheduleReplayAdvance();
+    }
+});

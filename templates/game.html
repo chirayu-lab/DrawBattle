@@ -188,6 +188,9 @@
             <h2>Prompt relay gallery</h2>
             <p>Every sentence, its author, and the player who brought it to life.</p>
             <div id="sentenceResultCards" class="sentence-result-cards"></div>
+            <button type="button" id="viewGameReplay" class="view-game-replay" hidden>
+                View Game Replay <span aria-hidden="true">▶</span>
+            </button>
         </section>
 
         <button id="playAgainButton" class="play-again-button" hidden>
@@ -198,6 +201,58 @@
 
         <button type="button" id="leaveRoomButton" class="game-home-link">Leave room</button>
     </div>
+</div>
+
+<div class="replay-gallery-overlay" id="replayGalleryOverlay" hidden>
+    <section class="replay-gallery-card" role="dialog" aria-modal="true" aria-labelledby="replayGalleryTitle">
+        <header class="replay-gallery-header">
+            <div>
+                <span class="eyebrow">SENTENCE MODE · GAME REPLAY</span>
+                <h2 id="replayGalleryTitle">The story behind every drawing</h2>
+            </div>
+            <button type="button" id="exitReplay" class="replay-exit" aria-label="Exit replay">×</button>
+        </header>
+        <div class="replay-progress-row">
+            <span id="replayProgress">1 / 1</span>
+            <div class="replay-progress-track" aria-hidden="true"><i id="replayProgressFill"></i></div>
+            <span>DRAWINGS</span>
+        </div>
+        <article class="replay-frame" id="replayFrame">
+            <div class="replay-prompt-wrap">
+                <span class="replay-section-label">THE ORIGINAL PROMPT</span>
+                <blockquote id="replayPrompt"></blockquote>
+            </div>
+            <div class="replay-people" id="replayPeople"></div>
+            <div class="replay-drawing" id="replayDrawing" aria-live="polite"></div>
+            <div class="replay-score-row">
+                <strong id="replayScore"></strong>
+                <span id="replayBand"></span>
+            </div>
+            <p id="replayExplanation" class="replay-explanation"></p>
+        </article>
+        <section class="replay-summary" id="replaySummary" hidden>
+            <span class="replay-section-label">THE WHOLE STORY</span>
+            <h3>Final standings</h3>
+            <div class="replay-summary-columns">
+                <div>
+                    <h4>Leaderboard</h4>
+                    <ol id="replayLeaderboard"></ol>
+                </div>
+                <div>
+                    <h4>Best drawings</h4>
+                    <div id="replayBestDrawings" class="replay-best-drawings"></div>
+                </div>
+            </div>
+        </section>
+        <nav class="replay-controls" aria-label="Replay controls">
+            <button type="button" id="replayPrevious" aria-label="Previous drawing">← Previous</button>
+            <div>
+                <button type="button" id="replayAll">↻ Replay All</button>
+                <button type="button" id="replayPause" disabled>Ⅱ Pause</button>
+            </div>
+            <button type="button" id="replayNext" aria-label="Next drawing">Next →</button>
+        </nav>
+    </section>
 </div>
 
     <p class="credit">Made with <b class="heart">♥</b> by Chirayu</p>
