@@ -33,13 +33,147 @@ MAX_HISTORY = 8000
 MAX_DRAWING_BYTES = 2_000_000
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
-WORDS = [
-    "Elephant", "Pizza", "Rocket", "Rainbow", "Guitar", "Penguin",
-    "Volcano", "Butterfly", "Airplane", "Pineapple", "Robot", "Castle",
-    "Mountain", "Football", "Dinosaur", "Camera", "Sunflower",
-    "Helicopter", "Turtle", "Chocolate", "Skateboard", "Ice Cream",
-    "Lightning", "Spider", "Snowman", "Treasure", "Wizard", "Spaceship"
-]
+WORD_CATEGORIES = {
+    "animals": """
+        dog | cat | horse | cow | pig | sheep | goat | chicken | duck | goose | turkey
+        rabbit | mouse | hamster | squirrel | fox | wolf | bear | lion | tiger | elephant
+        giraffe | zebra | monkey | gorilla | kangaroo | koala | panda | deer | moose
+        hedgehog | porcupine | raccoon | skunk | beaver | otter | bat | whale | dolphin
+        shark | octopus | crab | lobster | turtle | frog | snake | lizard | crocodile
+        penguin | flamingo | peacock | owl | eagle | parrot | toucan | swan | seagull
+        butterfly | bee | ladybug | spider | snail | ant | caterpillar
+    """,
+    "food": """
+        apple | banana | orange | lemon | lime | watermelon | strawberry | blueberry
+        raspberry | cherry | peach | pear | pineapple | mango | coconut | avocado
+        grapes | tomato | carrot | potato | corn | broccoli | cabbage | lettuce
+        cucumber | pumpkin | mushroom | onion | garlic | pepper | bread | toast
+        sandwich | hamburger | hot dog | pizza | taco | burrito | spaghetti | noodles
+        pancake | waffle | doughnut | muffin | cake | cupcake | cookie | pie | ice cream
+        chocolate | popcorn | pretzel | cheese | egg | bacon | sausage | soup | salad
+        sushi | dumpling | rice | cereal | honey | jam | peanut butter
+    """,
+    "objects": """
+        chair | table | desk | bed | pillow | blanket | lamp | candle | clock | mirror
+        window | door | key | lock | umbrella | backpack | suitcase | wallet | purse
+        glasses | sunglasses | hat | scarf | glove | shoe | boot | sock | shirt | jacket
+        pants | dress | skirt | belt | tie | button | needle | thread | scissors | hammer
+        screwdriver | wrench | saw | ladder | bucket | broom | mop | vacuum | fan
+        radio | book | newspaper | pencil | pen | crayon | paintbrush | notebook
+        paper | envelope | stamp | box | bottle | cup | mug | plate | bowl | fork | spoon
+        knife | pot | pan | toaster | kettle | refrigerator | washing machine
+        toothbrush | toothpaste | comb | hairbrush | soap | towel | tissue
+        bicycle | helmet | ball | kite | balloon | yo-yo | teddy bear
+    """,
+    "technology": """
+        computer | laptop | keyboard | mouse | monitor | printer | scanner | tablet
+        smartphone | telephone | camera | video camera | headphones | microphone
+        speaker | television | remote control | game controller | video game
+        robot | drone | satellite | rocket | spaceship | telescope | microscope
+        calculator | flashlight | battery | light bulb | power plug
+        charging cable | smartwatch | alarm clock | memory card | hard drive
+        router | antenna | USB drive | electric fan | electric guitar | synthesizer
+        projector | digital clock | security camera | traffic light | vending machine
+    """,
+    "nature": """
+        sun | moon | star | planet | Earth | comet | rainbow | cloud | rain | snow
+        lightning | thunder | tornado | hurricane | volcano | mountain | hill
+        valley | cave | waterfall | river | lake | ocean | island | beach | desert
+        forest | jungle | tree | pine tree | palm tree | leaf | flower | rose | tulip
+        sunflower | daisy | cactus | grass | mushroom | fern | seashell | coral
+        rock | pebble | crystal | snowflake | icicle | puddle | campfire
+        mountain peak | canyon | glacier | garden | nest | spider web | sunrise | sunset
+        pond | stream
+    """,
+    "sports": """
+        soccer | basketball | baseball | tennis | volleyball | badminton | golf
+        bowling | hockey | ice hockey | rugby | cricket | ping pong | swimming
+        diving | surfing | skateboarding | skiing | snowboarding | sledding
+        gymnastics | boxing | wrestling | karate | fencing | archery | cycling
+        running | marathon | jumping rope | weightlifting | rowing | sailing
+        fishing | horseback riding | rock climbing | trampoline | yoga
+        football | cheerleading | figure skating | dancing | hula hoop
+        basketball hoop | soccer ball | baseball bat | tennis racket
+        golf club | football helmet | trophy | race car
+    """,
+    "places": """
+        house | apartment | castle | school | library | hospital | restaurant | cafe
+        bakery | grocery store | supermarket | farm | barn | stable | zoo | aquarium
+        museum | art gallery | theater | cinema | circus | stadium | playground
+        park | forest | campsite | beach | island | lighthouse | harbor | airport
+        train station | bus stop | fire station | police station | post office
+        bank | church | temple | mosque | hotel | tent | cabin | treehouse
+        city | town | village | bridge | tunnel | road | street | alley | garden
+        swimming pool | classroom | kitchen | bedroom | bathroom | attic | basement
+        garage | rooftop | tower | palace | pyramid | windmill
+    """,
+    "vehicles": """
+        car | taxi | bus | school bus | truck | fire truck | ambulance | police car
+        race car | tractor | van | camper | motorcycle | scooter | bicycle | tricycle
+        skateboard | wagon | carriage | horse cart | train | subway | tram
+        airplane | helicopter | hot air balloon | blimp | glider | seaplane
+        rocket | spaceship | sailboat | rowboat | canoe | kayak | ferry | cruise ship
+        submarine | jet ski | snowmobile | bulldozer | excavator | dump truck
+        ice cream truck | delivery truck | tractor trailer | tow truck
+        garbage truck | golf cart | wheelchair | forklift
+    """,
+    "professions": """
+        teacher | doctor | nurse | dentist | veterinarian | firefighter | police officer
+        chef | baker | farmer | gardener | artist | painter | musician | singer | actor
+        dancer | photographer | astronaut | pilot | sailor | construction worker
+        mechanic | plumber | electrician | carpenter | mail carrier | delivery driver
+        bus driver | train conductor | scientist | librarian | journalist | barber
+        hairdresser | tailor | judge | lawyer | lifeguard | coach | referee | magician
+        clown | architect | fisherman | zookeeper | florist | cashier | waiter | waitress
+    """,
+    "activities": """
+        brushing teeth | taking a bath | washing hands | combing hair
+        getting dressed | tying shoes | cooking breakfast | baking a cake
+        eating lunch | drinking water | washing dishes | setting the table
+        making a bed | vacuuming | sweeping the floor | watering plants
+        planting a flower | picking apples | raking leaves | shoveling snow
+        walking the dog | feeding a cat | riding a bicycle | flying a kite
+        blowing bubbles | building a snowman | making a sandcastle
+        reading a book | writing a letter | drawing a picture | painting
+        taking a photo | playing guitar | playing piano | singing a song
+        dancing | waving hello | giving a hug | shaking hands | laughing
+        sleeping | waking up | stretching | running | jumping | skipping
+        climbing a tree | fishing | camping | roasting marshmallows
+        walking in the rain | opening a present | wrapping a gift
+        washing a car | mowing the lawn | carrying groceries
+        waiting for a bus | crossing the street | shopping
+    """
+}
+
+def build_word_library(categories):
+    words = []
+    seen = set()
+    for entries in categories.values():
+        for word in entries.split("|"):
+            word = " ".join(word.split())
+            key = word.casefold()
+            if word and key not in seen:
+                seen.add(key)
+                words.append(word.title())
+    return words
+
+
+WORDS = build_word_library(WORD_CATEGORIES)
+
+
+def refill_word_pool(room):
+    room["word_pool"] = list(WORDS)
+    random.shuffle(room["word_pool"])
+
+
+def draw_word_choices(room, count=3):
+    if not room["word_pool"]:
+        refill_word_pool(room)
+    return [
+        room["word_pool"].pop()
+        for _ in range(min(count, len(room["word_pool"])))
+    ]
+
 
 PROFANE_WORDS = {"damn", "shit", "fuck", "bitch", "asshole"}
 
@@ -432,6 +566,7 @@ def create_room(data=None):
         "finished": False,
         "drawer": None,
         "word": None,
+        "word_pool": [],
         "sentence": None,
         "round": 0,
         "total_rounds": 0,
@@ -575,6 +710,7 @@ def start_game(data=None):
     room["round"] = 0
     room["drawer"] = None
     room["word"] = None
+    refill_word_pool(room)
     room["sentence"] = None
     room["guessed"] = set()
     room["history"] = []
@@ -636,7 +772,7 @@ def run_turns(code, game_token):
             room["phase"] = "word_select"
             socketio.emit("clear_canvas", {}, to=code)
 
-            choices = random.sample(WORDS, 3)
+            choices = draw_word_choices(room)
             room["choices"] = choices
             socketio.emit("word_options", {
                 "choices": choices,
@@ -875,7 +1011,8 @@ def wait_for_word_selection(code, game_token, seconds):
     room = rooms.get(code)
     if room and room["game_token"] == game_token and room["word"] is None:
         choices = room.get("choices", [])
-        room["word"] = random.choice(choices) if choices else random.choice(WORDS)
+        if choices:
+            room["word"] = random.choice(choices)
 
 
 @socketio.on("select_word")
