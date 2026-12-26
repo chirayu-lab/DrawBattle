@@ -446,18 +446,12 @@ def get_players(code):
         } for pid, p in room["players"].items()]
 
 
-def get_player_id():
-    return player_rooms.get(request.sid)
-
-
 def get_room():
-    player_id = get_player_id()
-    if not player_id:
+    code, player_id = player_rooms.get(request.sid, (None, None))
+    room = rooms.get(code)
+    if room is None or room["player_sids"].get(player_id) != request.sid:
         return None, None, None
-    for code, room in rooms.items():
-        if player_id in room["players"]:
-            return code, room, player_id
-    return None, None, None
+    return code, room, player_id
 
 
 def send_room_update(code):
@@ -644,7 +638,7 @@ def handle_join(data):
         }
 
     room["player_sids"][player_id] = request.sid
-    player_rooms[request.sid] = player_id
+    player_rooms[request.sid] = (code, player_id)
     join_room(code)
     if room["host"] is None:
         room["host"] = player_id
@@ -1471,7 +1465,7 @@ def game_join(data):
         return
     with room["lock"]:
         room["player_sids"][player_id] = request.sid
-    player_rooms[request.sid] = player_id
+    player_rooms[request.sid] = (code, player_id)
     join_room(code)
     resume_drawing_submission = False
 
@@ -1733,21 +1727,20 @@ def leave_room():
 
 @socketio.on("disconnect")
 def handle_disconnect():
-    player_id = player_rooms.pop(request.sid, None)
-    if not player_id:
+    code, player_id = player_rooms.pop(request.sid, (None, None))
+    room = rooms.get(code)
+    if room is None:
         return
-    for code, room in list(rooms.items()):
-        with room["lock"]:
-            if room["player_sids"].get(player_id) != request.sid:
-                continue
-            room["player_sids"].pop(player_id, None)
-            player = room["players"].get(player_id)
-            username_value = player["username"] if player else "A player"
-        socketio.emit("player_disconnected", {
-            "username": username_value
-        }, to=code)
-        send_room_update(code)
-        break
+    with room["lock"]:
+        if room["player_sids"].get(player_id) != request.sid:
+            return
+        room["player_sids"].pop(player_id, None)
+        player = room["players"].get(player_id)
+        username_value = player["username"] if player else "A player"
+    socketio.emit("player_disconnected", {
+        "username": username_value
+    }, to=code)
+    send_room_update(code)
 
 
 if __name__ == "__main__":
